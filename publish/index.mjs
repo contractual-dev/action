@@ -1,5 +1,6 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { Rejected, requireFact } from '../proposal/proposal.mjs';
+import { confirmSelection, emitEvidence, workflowRun } from './evidence.mjs';
 import { approval, invoke, trustedEvent, validateReport } from './publish.mjs';
 
 const env = process.env;
@@ -26,25 +27,22 @@ async function main() {
     summary('No approval record changed on this push.');
     return;
   }
+  await confirmSelection(context, plan, input('release-id'), input('approval-sha'));
+  const evidence = workflowRun(env, context);
   const core = input('core-sha');
-  const result = invoke(plan, { cli: input('cli'), expected: input('cli-sha256'), core, token,
-    initial: input('initial-package'), temp: env.RUNNER_TEMP, workspace: env.GITHUB_WORKSPACE });
-  const { releaseId, receipts } = validateReport(result, plan);
-  const { approvalSha, repository } = context;
-  summary('## Verified GitHub Packages\n');
-  summary('Version Contracts [#' + plan.number + '](https://github.com/' + repository + '/pull/' +
-    plan.number + ') · ' + approvalSha + ' · ' + releaseId + '\n');
-  for (const receipt of receipts) {
-    const outcome = receipt.uploaded ? 'uploaded and verified' :
-      receipt.attempted ? 'verified after an uncertain upload' : 'already present and verified';
-    summary('- `' + receipt.package + '@' + receipt.version + '` · ' + outcome + ' · SHA-256 `' + receipt.digest + '`');
+  let validated;
+  try {
+    const result = invoke(plan, { cli: input('cli'), expected: input('cli-sha256'), core, token,
+      initial: input('initial-package'), temp: env.RUNNER_TEMP, workspace: env.GITHUB_WORKSPACE });
+    validated = validateReport(result, plan);
+  } catch (error) {
+    if (error instanceof Rejected && error.incomplete) {
+      emitEvidence(evidence, plan.number, error.incomplete, output, summary, token);
+    }
+    throw error;
   }
+  emitEvidence(evidence, plan.number, validated, output, summary, token);
   summary('\nCLI commit ' + core + ' · SHA-256 ' + input('cli-sha256'));
-  output('pr-number', plan.number);
-  output('approval-sha', approvalSha);
-  output('release-id', releaseId);
-  output('receipts', JSON.stringify(receipts));
-  output('status', 'verified');
 }
 
 main().catch(error => {

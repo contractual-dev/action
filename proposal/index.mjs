@@ -1,6 +1,7 @@
-import { appendFileSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { isAbsolute, sep } from 'node:path';
+import { isAbsolute, join, sep } from 'node:path';
 import {
   apply, branch, digest, expectedTree, git, gitEnv, landed, render,
   Rejected, requireFact, scheduledCommits, validate,
@@ -64,6 +65,13 @@ async function main() {
     return res.json();
   };
 
+  const runId = Number(env.GITHUB_RUN_ID);
+  const attempt = Number(env.GITHUB_RUN_ATTEMPT);
+  requireFact([runId, attempt].every(n => Number.isSafeInteger(n) && n > 0), 'Invalid workflow identity');
+  const temp = realpathSync(env.RUNNER_TEMP);
+  const checkout = realpathSync(env.GITHUB_WORKSPACE);
+  requireFact(temp !== checkout && !temp.startsWith(checkout + sep) && !/[\r\n]/.test(temp),
+    'Store the proposal evidence outside the working tree');
   const file = realpathSync(input('cli'));
   requireFact(isAbsolute(input('cli')) && file.startsWith(realpathSync(env.RUNNER_TEMP) + sep) &&
     !file.startsWith(realpathSync(env.GITHUB_WORKSPACE) + sep) && statSync(file).isFile(),
@@ -91,10 +99,22 @@ async function main() {
   summary('\nMode ' + phase + ' · CLI commit ' + input('core-sha') + ' · SHA-256 ' + cliDigest);
   output('branch', branch);
   const result = await apply(api, context, plan, files, tree);
+  const path = join(temp, 'contractual-proposal-' + randomUUID() + '.json');
+  const report = {
+    version: '1', mode: 'release', phase, repository, runId, attempt, sourceSha: baseSha,
+    tree, changed: result.changed, proposalSha: result.tip,
+    links: result.number ? { versionPR: 'https://github.com/' + repository + '/pull/' + result.number } : {},
+    contracts: plan.contracts.map(({ name, prior, next }) => ({ name, prior, next })),
+  };
+  writeFileSync(path, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  output('report-path', path);
+  output('report-version', report.version);
+  output('source-sha', report.sourceSha);
   output('changed', result.changed);
   console.log('Proposal changed=' + result.changed);
   if (result.number) {
-    const url = 'https://github.com/' + repository + '/pull/' + result.number;
+    const url = report.links.versionPR;
+    output('version-pr-url', url);
     output('pr-number', result.number);
     output('pr-url', url);
     output('proposal-sha', result.tip);

@@ -165,3 +165,38 @@ describe('workspace declarations', () => {
     expect(body).not.toMatch(/service-21|malicious|mention|evil|<img/);
   });
 });
+
+describe('native review outputs', () => {
+  it('retains both verdicts in advisory mode and still fails uncovered changes', () => {
+    const raw = fixture();
+    raw.decisions.api.gateFailed = false;
+    const report = project(raw, event, build, false);
+    expect(report).toMatchObject({ hasChanges: true, failed: false, hasPrBreaking: true, hasBreaking: true,
+      sourceSha: event.headSha, mode: 'pr-check', changesetCreated: false });
+    expect(groups(report)).toEqual([]);
+    raw.decisions.api.status = 'insufficient';
+    expect(project(raw, event, build, false).failed).toBe(true);
+  });
+
+  it('retains the completed PR verdict while withholding an unknown cumulative verdict', () => {
+    const raw = fixture();
+    raw.pr.results[0].changes = [{ severity: 'breaking' }, { severity: 'breaking' }];
+    const failure = { scope: 'cumulative', code: 'approval-unavailable', message: 'private workspace data' };
+    const report = project({ ...raw, errors: [failure], cumulative: undefined }, event, build);
+    expect(report).toMatchObject({ failed: true, hasPrBreaking: true, hasChanges: true });
+    expect(report).not.toHaveProperty('hasBreaking');
+    expect(render(report, 'url')).toContain('fetch the complete approval history');
+    expect(JSON.stringify(report)).not.toContain(failure.message);
+  });
+
+  it('explains missing history without returning false verdicts or data from another repository', () => {
+    const raw = { ...fixture(), pr: undefined, cumulative: undefined, repository: undefined,
+      errors: [{ scope: 'pr', code: 'history-unavailable' }] };
+    const report = project(raw, event, build);
+    expect(report.failed).toBe(true);
+    expect(report).not.toHaveProperty('hasBreaking');
+    expect(report).not.toHaveProperty('hasPrBreaking');
+    expect(render(report, 'url')).toContain('Fetch complete history');
+    expect(() => project({ ...raw, repository: 'another/repo' }, event, build)).toThrow();
+  });
+});

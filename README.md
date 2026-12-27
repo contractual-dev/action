@@ -60,16 +60,28 @@ CLI supplying that evidence. Use a full checkout. If a compatible checker report
 missing commits and permits retrieval, `fetch-history: 'true'` allows one fetch
 from the workflow repository and another check using the same event revisions.
 
-### Publication decisions in development
+### Workspace lifecycle on this branch
 
-The internal Publish logic selects verified approvals, separates registry access
-from GitHub permissions, and prepares reports and GitHub updates. It relies on
-the introducing Git commit, the reviewed package list and independent checks
-of the exact archive bytes. A report alone cannot authorize a delivery.
+Use the three subactions with a compatible native CLI built from a reviewed
+revision. These interfaces are available on the development branch. The
+published root action and its legacy snapshot modes remain separate.
 
-There is no runnable `publish` mode yet. Delivery requires a CLI release that
-can verify approved inputs and publish packages, plus separate registry and
-GitHub finalization jobs in a trusted workflow.
+| Step | Access | Evidence |
+| --- | --- | --- |
+| [Review](review/README.md) | Read the exact PR revisions, then run a separate feedback job with pull request write access | Two comparison verdicts, declared consumers, annotations and a versioned report |
+| [Proposal](proposal/README.md) | Plan and verify read-only. Only the writer can update the bot branch and PR | Reviewed versions, source revision, proposal tree and PR URL |
+| [Publish](publish/README.md) | Give only the publisher package write access. Replay with read access | Per-package readback, newly verified uploads and a versioned report |
+
+On this path, the release approval is the signed proposal merged into the
+default branch. The publisher verifies both parents, all reviewed inputs and the
+current registry bytes. Each retry evaluates each approved package independently.
+Only the first publication of a specific package version can use its explicit
+creation grant.
+
+The tests for optional GitHub Release announcements, attachments, source comment
+updates and wider approval selection use supplied observations. The current
+GitHub Packages adapter does not perform those operations. It publishes one
+verified group from a default branch push or a targeted retry.
 
 ## Modes
 

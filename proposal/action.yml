@@ -24,6 +24,14 @@ inputs:
     description: GitHub token with contents and pull request access (read-only except in propose)
     required: true
 outputs:
+  version-pr-url:
+    description: Version Contracts PR URL, same as pr-url
+  source-sha:
+    description: Full base revision used to compute the proposal
+  report-version:
+    description: Proposal report schema version
+  report-path:
+    description: JSON proposal evidence in the runner temporary directory
   pr-number:
     description: Version Contracts pull request number
   pr-url:

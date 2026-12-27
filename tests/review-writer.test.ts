@@ -161,3 +161,15 @@ describe('serialized review writer', () => {
     expect(state.writes).toHaveLength(1);
   });
 });
+
+it('leaves an unrelated PR quiet and still clears stale feedback after a revert', async () => {
+  const { state, run } = github();
+  const unrelated = { ...old, hasChanges: false, hasPrBreaking: false, failed: false };
+  const previous = state.comments;
+  state.comments = [];
+  await expect(run(unrelated)).resolves.toBeNull();
+  expect(state.writes).toHaveLength(0);
+  state.comments = previous;
+  await expect(run(unrelated)).resolves.toBe(15);
+  expect(state.comments[0].body).toContain('Review passed');
+});

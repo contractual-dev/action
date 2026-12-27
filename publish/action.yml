@@ -16,6 +16,9 @@ inputs:
   approval-sha:
     description: Full approval SHA checked out for a manual retry or read-only verification
     required: false
+  release-id:
+    description: Release ID paired with approval-sha for a manual publication retry
+    required: false
   verify-only:
     description: Require read-only verification of a pinned approved package without any upload attempts
     required: false
@@ -25,7 +28,19 @@ inputs:
     required: false
 outputs:
   status:
-    description: verified after readback or skipped on an unrelated push
+    description: verified on complete readback, partial or failed on incomplete readback, skipped for an unrelated push
+  source-sha:
+    description: Full verified approval SHA
+  report-version:
+    description: Publication report schema version
+  report-path:
+    description: Runner-local JSON evidence file
+  publish-status:
+    description: complete, partial, or failed for a validated delivery report
+  published:
+    description: True only if this job acknowledged and verified a new upload
+  published-packages:
+    description: JSON array of package names and versions newly uploaded and verified
   approval-sha:
     description: Merged approval commit
   pr-number:

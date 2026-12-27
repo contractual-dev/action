@@ -11,7 +11,7 @@ const errorCodes = new Set([
   'package-unavailable', 'registry-unavailable', 'publication-incomplete',
 ]);
 const deliveryErrors = new Set([
-  'unresolved', 'pack-failed', 'npm-unavailable', 'identity-conflict', 'integrity-failure',
+  'pending', 'unresolved', 'pack-failed', 'npm-unavailable', 'identity-conflict', 'integrity-failure',
   'content-conflict', 'approval-mismatch', 'private', 'denied', 'recheck', 'defer', 'retry',
 ]);
 
@@ -104,7 +104,9 @@ function safeEvidence(data) {
   return { evidence };
 }
 
-export function validateReport(result, { request, release }) {
+// Project a complete set of independently identified receipts. A partially
+// verified set is publish evidence only when the CLI also reported failure.
+function projectReceipts(result, { request, release }, incomplete) {
   const members = release.contracts.filter(c => c.npm);
   const { approvalSha, repository } = request;
   requireFact(result?.protocolVersion === 1 && result.repository === repository &&
@@ -118,15 +120,23 @@ export function validateReport(result, { request, release }) {
       member.npm.name === r.package && /^@[a-z0-9._-]+\/[a-z0-9._-]+$/.test(r.package) &&
       member.version === r.version && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(r.version) &&
       member.digest === r.digest && /^[0-9a-f]{64}$/.test(r.digest) &&
-      r.status === 'verified' && r.verified === true &&
+      (r.status === 'verified' && r.verified === true ||
+        incomplete && r.verified === false && r.uploaded === false && deliveryErrors.has(r.status)) &&
       typeof r.attempted === 'boolean' && typeof r.uploaded === 'boolean' && (!r.uploaded || r.attempted) &&
       (!request.readOnly || !r.attempted && !r.uploaded && !r.evidence?.uploadStatus),
       'Unverified or unexpected package receipt');
     seen.add(r.contract);
     return { contract: r.contract, package: r.package, version: r.version, digest: r.digest,
-      status: r.status, verified: true, attempted: r.attempted, uploaded: r.uploaded, ...safeEvidence(r.evidence) };
+      status: r.status, verified: r.verified, attempted: r.attempted, uploaded: r.uploaded, ...safeEvidence(r.evidence) };
   });
+  requireFact(new Set(receipts.map(r => r.package)).size === receipts.length,
+    'Duplicate registry package in approval');
+  requireFact(!incomplete || receipts.some(r => !r.verified), 'Inconsistent failure report');
   return { releaseId: result.releaseId, receipts };
+}
+
+export function validateReport(result, plan) {
+  return projectReceipts(result, plan, false);
 }
 
 export function invoke({ request, release }, { cli, expected, core, token, initial, temp, workspace }) {
@@ -148,8 +158,12 @@ export function invoke({ request, release }, { cli, expected, core, token, initi
   } catch (error) {
     const code = error.stderr?.trim();
     let detail = '';
+    let incomplete;
     try {
       const report = JSON.parse(error.stdout);
+      if (code === 'publication-incomplete' && error.status === 1) {
+        incomplete = projectReceipts(report, { request, release }, true);
+      }
       const failed = report.receipts?.find(r => deliveryErrors.has(r.status));
       if (failed) {
         detail = ' (' + failed.status + ')';
@@ -157,7 +171,9 @@ export function invoke({ request, release }, { cli, expected, core, token, initi
         if (evidence) detail += ' ' + JSON.stringify(evidence);
       }
     } catch { /* Never print raw subprocess output. */ }
-    throw new Rejected((errorCodes.has(code) ? code : 'Could not verify registry delivery') + detail);
+    const failure = new Rejected((errorCodes.has(code) ? code : 'Could not verify registry delivery') + detail);
+    if (incomplete) failure.incomplete = incomplete;
+    throw failure;
   } finally {
     rmSync(home, { force: true, recursive: true });
   }

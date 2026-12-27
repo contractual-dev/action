@@ -11,6 +11,15 @@ const digest = data => createHash('sha256').update(data).digest('hex');
 const output = (name, value) => appendFileSync(env.GITHUB_OUTPUT, name + '=' + value + '\n');
 const escape = text => String(text).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 
+function outputs(report) {
+  output('report-version', report.version);
+  output('source-sha', report.sourceSha);
+  output('changeset-created', false);
+  if (report.hasChanges !== undefined) output('has-changes', report.hasChanges);
+  if (report.hasPrBreaking !== undefined) output('has-pr-breaking', report.hasPrBreaking);
+  if (report.hasBreaking !== undefined) output('has-breaking', report.hasBreaking);
+}
+
 async function main() {
   assert.equal(env.GITHUB_EVENT_NAME, 'pull_request');
   const { pull_request: pr, number } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
@@ -29,6 +38,9 @@ async function main() {
   const path = input('report');
   assert(isAbsolute(path) && resolve(path).startsWith(resolve(env.RUNNER_TEMP) + sep));
   const core = input('core-sha');
+  const policy = input('fail-on-breaking') || 'true';
+  assert(['true', 'false'].includes(policy));
+  const strict = policy === 'true';
   if (input('phase') === 'analyze') {
     const file = input('cli');
     assert(isAbsolute(file) && resolve(file).startsWith(resolve(env.RUNNER_TEMP) + sep));
@@ -39,18 +51,17 @@ async function main() {
       stdio: ['pipe', 'pipe', 'pipe'] };
     assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], options).trim(), event.headSha);
     const { headSha, baseSha, proposedMergeSha } = event;
-    const inputJSON = JSON.stringify({ protocolVersion: 1, strict: true, repository, headSha, baseSha, proposedMergeSha });
+    const inputJSON = JSON.stringify({ protocolVersion: 1, strict, repository, headSha, baseSha, proposedMergeSha });
     const raw = JSON.parse(execFileSync(file, ['action', 'check'], { ...options, input: inputJSON }));
-    const mergeBase = execFileSync('git', ['merge-base', '--all', baseSha, headSha], options).trim();
+    const mergeBase = raw.pr ? execFileSync('git', ['merge-base', '--all', baseSha, headSha], options).trim() : undefined;
     const build = { core, mergeBase, digest: sha256, version: execFileSync(file, ['--version'], options).trim(),
       action: env.GITHUB_ACTION_REF, adapterDigest: digest(readFileSync(new URL('./report.mjs', import.meta.url))) };
-    const report = project(raw, event, build);
+    const report = project(raw, event, build, strict);
     const bytes = JSON.stringify(report, null, 2) + '\n';
     writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
     output('report-path', path);
     output('report-sha256', digest(bytes));
-    output('has-pr-breaking', report.hasPrBreaking);
-    output('has-breaking', report.hasBreaking);
+    outputs(report);
     console.log('Contractual evaluated ' + report.contracts.length + ' contracts at ' + event.headSha);
     return;
   }
@@ -61,6 +72,10 @@ async function main() {
   const report = JSON.parse(bytes);
   assert.equal(report.reportVersion, 1);
   assert.equal(report.build.core, core);
+  assert.equal(report.strict, strict);
+  assert.equal(report.sourceSha, event.headSha);
+  assert.equal(report.version, '1');
+  assert.equal(report.mode, 'pr-check');
   for (const key of Object.keys(event)) assert.equal(report[key], event[key], 'Report belongs to another event');
   const artifact = input('artifact-url');
   const prefix = 'https://github.com/' + repository + '/actions/runs/' + event.runId + '/artifacts/';
@@ -78,10 +93,13 @@ async function main() {
       return response.json();
     };
     const id = await upsert(report, artifact, api, { base: pr.base.ref, head: pr.head.ref });
-    assert(Number.isSafeInteger(id));
-    console.log('Contractual review comment ' + id);
-    output('comment-id', id);
+    if (id !== null) {
+      assert(Number.isSafeInteger(id));
+      console.log('Contractual review comment ' + id);
+      output('comment-id', id);
+    }
   }
+  outputs(report);
   appendFileSync(env.GITHUB_STEP_SUMMARY, render(report, artifact) + '\n');
   console.log('has-pr-breaking=' + report.hasPrBreaking + ' has-breaking=' + report.hasBreaking);
   for (const annotation of groups(report)) {
@@ -89,7 +107,8 @@ async function main() {
       ',title=Breaking contract change::' + escape(annotation.message));
   }
   if (report.failed) {
-    console.log(report.hasPrBreaking ? 'Strict PR compatibility failed.' : 'Changeset coverage failed.');
+    console.log(report.errors.length ? 'Comparison incomplete.' :
+      report.hasPrBreaking && strict ? 'Strict PR compatibility failed.' : 'Changeset coverage failed.');
     process.exitCode = 1;
   }
 }

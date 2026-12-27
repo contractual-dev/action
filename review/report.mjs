@@ -50,15 +50,55 @@ function consumerList({ consumers, omittedConsumers = 0 }) {
 
 // Both phases validate against the event. Never render raw documents, diff
 // values, command diagnostics, arbitrary Markdown or changeset bodies.
-export function project(raw, event, build) {
+export function project(raw, event, build, strict = true) {
   const { repository, baseSha, headSha, proposedMergeSha } = event;
   assert.equal(raw.protocolVersion, 1);
-  assert.equal(raw.repository, repository);
+  // A shallow or malformed merge fails before the workspace is loaded.
+  if (!raw.repository && !raw.pr && !raw.cumulative && raw.errors?.length) {
+    assert(raw.errors.every(e => e.scope === 'pr' && ['history-unavailable', 'revision-mismatch'].includes(e.code)));
+  } else {
+    assert.equal(raw.repository, repository);
+  }
   assert.deepEqual(raw.revisions, { baseSha, headSha, proposedMergeSha });
-  assert.deepEqual(raw.errors, [], 'Native comparison is incomplete');
+  assert.equal(typeof strict, 'boolean');
+  assert(Array.isArray(raw.errors));
   assert.equal(raw.lintStatus, 'not-run');
-  for (const sha of [baseSha, headSha, proposedMergeSha, raw.pr?.from, build.core]) assert.match(sha, commit);
+  for (const sha of [baseSha, headSha, proposedMergeSha, build.core]) assert.match(sha, commit);
   assert.match(build.digest, /^[0-9a-f]{64}$/);
+  const common = { reportVersion: 1, version: '1', mode: 'pr-check', sourceSha: headSha,
+    ...event, strict, changesetCreated: false, build, lintStatus: raw.lintStatus };
+  if (raw.errors.length) {
+    // Diagnostics are codes from the trusted checker. Never forward arbitrary
+    // text from project files, unresolved references or parser exceptions.
+    const remedies = new Map([
+      ['history-unavailable', 'Fetch complete history and the proposed merge, then retry.'],
+      ['revision-mismatch', 'Refresh the PR and verify the checkout matches the proposed merge.'],
+      ['workspace-unavailable', 'Check contract directories, service declarations and versions on both revisions.'],
+      ['unknown-contract', 'Resolve changeset references to missing contracts.'],
+      ['document-unavailable', 'Check both documents and resolve their schema references.'],
+      ['approval-unavailable', 'Check producer identity and fetch the complete approval history.'],
+    ]);
+    const errors = raw.errors.map(({ scope, code }) => {
+      assert(['pr', 'cumulative', 'intent'].includes(scope) && remedies.has(code));
+      return { scope, code, remedy: remedies.get(code) };
+    });
+    const result = { ...common, failed: true, errors, contracts: [], findings: [] };
+    if (raw.pr && errors.every(e => e.scope === 'cumulative')) {
+      assert.match(raw.pr.from, commit);
+      assert.equal(raw.pr.from, build.mergeBase);
+      assert.equal(raw.pr.to, headSha);
+      assert(Array.isArray(raw.pr.results));
+      for (const row of raw.pr.results) {
+        assert(Array.isArray(row.changes));
+        assert.equal(row.summary.breaking, row.changes.filter(c => c.severity === 'breaking').length);
+        assert(row.changes.every(c => ['breaking', 'non-breaking', 'patch'].includes(c.severity)));
+      }
+      result.hasPrBreaking = raw.pr.results.some(row => row.summary.breaking > 0);
+      result.hasChanges = raw.pr.results.some(row => row.changes.length > 0);
+    }
+    return result;
+  }
+  assert.match(raw.pr?.from, commit);
   assert.equal(raw.pr.to, headSha);
   assert.equal(raw.pr.from, build.mergeBase, 'Different merge base');
   assert.equal(raw.cumulative?.to, proposedMergeSha);
@@ -73,7 +113,7 @@ export function project(raw, event, build) {
     assert.equal(prior, version);
     assert([prior, next, minimum, requested, status].every(field));
     assert([prBreaking, gateFailed, freshIntent].every(v => typeof v === 'boolean'));
-    assert.equal(gateFailed, prBreaking, 'Strict review required');
+    assert.equal(gateFailed, strict && prBreaking, 'Breaking policy mismatch');
     assert(['covered', 'unchanged', 'missing-pr-intent', 'missing-intent', 'insufficient'].includes(status));
     return { name, approval: sha, prior, next, minimum, requested, status, freshIntent, prBreaking, gateFailed };
   });
@@ -127,13 +167,14 @@ export function project(raw, event, build) {
       else c.cumulativeBreaking = breaks > 0;
     }
   }
-  return { reportVersion: 1, ...event, mergeBase: raw.pr.from, build, lintStatus: raw.lintStatus,
+  return { ...common, mergeBase: raw.pr.from, errors: [], hasChanges: findings.some(f => f.scope === 'pr'),
     hasPrBreaking: contracts.some(c => c.prBreaking),
     hasBreaking: contracts.some(c => c.cumulativeBreaking),
     failed: contracts.some(c => c.gateFailed || !covered(c)), contracts, findings };
 }
 
 export function groups(report) {
+  if (report.strict === false) return [];
   const byLine = new Map();
   for (const f of report.findings) {
     if (f.scope !== 'pr' || f.severity !== 'breaking' || !f.after) continue;
@@ -150,10 +191,16 @@ export function groups(report) {
 export function render(report, artifact) {
   const repo = 'https://github.com/' + report.repository;
   const link = loc => loc ? ' [source](' + repo + '/blob/' + loc.sha + '/' + loc.file + '#L' + loc.line + ')' : '';
-  const lines = [marker, writerStamp(report), '## Contractual · ' + (report.hasPrBreaking ? 'Breaking changes introduced' :
+  const lines = [marker, writerStamp(report), '## Contractual · ' + (report.errors?.length ? 'Comparison incomplete' : report.hasPrBreaking ? 'Breaking changes introduced' :
     report.failed ? 'Changeset required' : 'Review passed'), '',
     'Reviewed [' + report.headSha.slice(0, 8) + '](' + repo + '/commit/' + report.headSha + ') · [JSON report](' +
     artifact + ') · [Run](' + repo + '/actions/runs/' + report.runId + '/attempts/' + report.attempt + ')', ''];
+  for (const error of report.errors ?? []) {
+    lines.push('- ' + code(error.scope) + ' · ' + code(error.code) + ' · ' + error.remedy, '');
+  }
+  if (report.strict === false && report.hasPrBreaking) {
+    lines.push('PR breaking changes are advisory. Version coverage is still required.', '');
+  }
   const pr = report.findings.filter(f => f.scope === 'pr');
   const key = f => JSON.stringify([f.contract, f.category, f.path, f.severity]);
   const current = new Set(pr.map(key));
@@ -265,6 +312,7 @@ export async function upsert(report, artifact, api, refs) {
   // POST a duplicate first comment. Abort instead of retrying the old report.
   const latest = await ownedComment(number, api);
   assert.deepEqual(latest, before, 'Stale comment snapshot');
+  if (!latest && report.hasChanges === false && !report.failed) return null;
   if (latest?.body === body) return latest.id;
 
   const written = latest

@@ -17,6 +17,7 @@ This opt-in Linux action publishes stable npm packages after a maintainer merges
 | `github-token` | The publishing job’s `github.token` |
 | `initial-package` | Optional exact first-publication grant, such as `@acme/payments-api@3.0.0`. Omit the grant on subsequent versions. |
 | `approval-sha` | Full merge commit for a manual retry or read-only verification. Check out that same commit. |
+| `release-id` | Pair this ID with the exact `approval-sha` for a manual write retry. Read-only verification only requires the approved SHA. |
 | `verify-only` | Set to `true` with a pinned approval and a token limited to `contents: read`, `pull-requests: read` and `packages: read`. Omit `initial-package`. |
 
 ## Review and recovery
@@ -27,8 +28,28 @@ The action checks the merged PR, signed commit, source associations and current 
 
 Success emits `status=verified`, `approval-sha`, `pr-number`, `release-id` and `receipts`. The receipts contain the exact package, version, reviewed digest, readback status and whether a write was attempted or acknowledged. Check the step summary and install the exact approved version with a separate read-only token to verify consumption.
 
-After interrupted delivery, rerun the job. For a later workflow repair, dispatch on the trusted default branch with `approval-sha` pinned to the earlier merge. The merge must remain in the live branch’s first-parent history. Each retry reconciles against the registry independently. Missing approval evidence, denied access, conflicting bytes or an unverified readback fail the job.
+After interrupted delivery, rerun the job. For a later workflow repair, dispatch on the trusted default branch with `approval-sha` pinned to the earlier merge and its matching `release-id`. The merge must remain in the live branch’s first-parent history. Each retry reconciles against the registry independently. Missing approval evidence, denied access, conflicting bytes or an unverified readback fail the job.
 
 ## Verify after a workflow repair
 
 From a later trusted default-branch push, set `verify-only: 'true'` and pin `approval-sha` to the original merged commit. Check out that approval with full history. The workflow tip must still be the live default branch head, and its release record must match the approved record with no intervening release record changes. The native CLI must support the read-only protocol. A missing package, invalid archive, or any upload attempt fails verification.
+
+## Collect evidence after success or failure
+
+The JSON file at `report-path` identifies the repository, run, attempt, source
+revision, release and reviewed members. Its `report-version` is `1`. Each member
+includes the approved digest and its own outcome. Collect it with an artifact
+step that runs even after a failed publish when the report path is set.
+
+| Output | Meaning |
+| --- | --- |
+| `source-sha` | Full approval SHA checked by this job |
+| `publish-status` | `complete`, `partial` or `failed` for a validated delivery report |
+| `published` | At least one new upload was acknowledged and verified in this attempt |
+| `published-packages` | JSON array of newly uploaded and verified name/version pairs |
+
+An existing verified version contributes to completion. A replay can therefore
+return `complete`, `false` and `[]` together. A partial report keeps confirmed
+members visible while failing the step. Missing, contradictory or mismatched
+evidence fails closed. A later job must establish approval and package identity
+again before acting on any package.

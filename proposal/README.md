@@ -25,3 +25,10 @@ Each phase recomputes the plan from the exact base and verified GitHub associati
 Only GitHub Actions bot commits and PRs are supported. Preserve the generated branch and description. For human edits, inspect the discrepancy and reconcile it before retrying. If GitHub denies PR creation after the branch is ready, correct permissions and rerun on the current base. A merge awaiting indexing also requires a retry. Identical input produces no further writes.
 
 Inspect `pr-number`, `pr-url`, `proposal-sha`, `branch` and `changed` in the job outputs. A dry run or empty plan has no proposal number. The candidate does not implement registry delivery or approval processing.
+
+## Inspect the proposal evidence
+
+Each successful phase emits `source-sha`, `report-version` and `report-path`.
+The version 1 report records the base commit, run and attempt, planned versions,
+expected Git tree and any generated PR. `version-pr-url` and `pr-url` refer to
+the same proposal. A proposal does not assign the release ID or authorize uploads.

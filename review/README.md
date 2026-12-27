@@ -64,3 +64,16 @@ to five consumer names per side. Unsafe or long service labels are withheld
 from both the comment and artifact, with `omittedConsumers` or
 `omittedProviders` counts in the artifact. Earlier CLIs omit this evidence.
 Declarations do not change the compatibility or version coverage verdict.
+
+## Read the check
+
+Use the same `fail-on-breaking` input in both phases. The default is `true`.
+Setting it to `false` leaves the PR verdict visible and keeps the required
+cumulative changeset bump in force. Review never writes a changeset.
+`changeset-created` is always `false`.
+
+Both phases expose `source-sha` and `report-version`. Read `has-changes`,
+`has-pr-breaking` and `has-breaking` for the PR changes, PR verdict and
+cumulative verdict. An unavailable verdict is unset and blocks the check.
+On an unrelated PR the writer leaves the conversation quiet. It refreshes a
+previously posted comment if a revert removes the last contract change.

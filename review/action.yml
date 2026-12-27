@@ -1,6 +1,10 @@
 name: Contractual review candidate
 description: Evaluate native Git evidence or publish its review on the current pull request
 inputs:
+  fail-on-breaking:
+    description: Fail on new PR breaks while always enforcing cumulative version coverage
+    default: 'true'
+    required: false
   phase:
     description: analyze or feedback
     required: true
@@ -26,6 +30,14 @@ inputs:
     description: Token to revalidate and update the pull request in the feedback phase
     required: false
 outputs:
+  report-version:
+    description: Review report schema version
+  source-sha:
+    description: Full checked PR head SHA
+  has-changes:
+    description: Whether a contract changed in this PR
+  changeset-created:
+    description: Always false for the read-only review adapter
   report-path:
     description: Redacted report file on the runner
   report-sha256:

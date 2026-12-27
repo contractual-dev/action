@@ -12,9 +12,11 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "prebuild": "rimraf dist setup/dist",
+    "prebuild": "rimraf dist setup/dist publish/dist",
     "build": "tsup",
     "test": "vitest run",
+    "test:acceptance": "vitest run tests/acceptance --reporter=verbose",
+    "typecheck:acceptance": "tsc --noEmit --target ES2023 --module ESNext --moduleResolution Bundler --types node,vite/client --strict --skipLibCheck tests/acceptance/*.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
