@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { groups, marker, project, render, upsert } from '../review/report.mjs';
 
 const revisions = { baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), proposedMergeSha: 'c'.repeat(40) };
-const event = { ...revisions, repository: 'org/service', number: 7, runId: '42', attempt: '1' };
+const event = { ...revisions, runNumber: '8', workflow: 'e'.repeat(64), repository: 'org/service', number: 7, runId: '42', attempt: '1' };
 const build = { core: 'd'.repeat(40), digest: 'e'.repeat(64), mergeBase: revisions.baseSha };
 const approved = 'f'.repeat(40);
 const file = '.contractual/contracts/api/openapi.yaml';
@@ -75,7 +75,8 @@ describe('review feedback', () => {
       return { id: 2 };
     });
     expect(await upsert(report, 'url', api)).toBe(2);
-    expect(api).toHaveBeenLastCalledWith('issues/comments/2', 'PATCH', expect.anything());
+    expect(api).toHaveBeenCalledWith('issues/comments/2', 'PATCH', expect.anything());
+    expect(api).toHaveBeenLastCalledWith('pulls/7');
     for (const field of ['headSha', 'baseSha']) {
       api.mockClear();
       await expect(upsert({ ...report, [field]: approved }, 'url', api)).rejects.toThrow(/Stale/);

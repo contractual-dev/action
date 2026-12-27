@@ -17,7 +17,12 @@ async function main() {
   const repository = env.GITHUB_REPOSITORY;
   assert.equal(pr.base.repo.full_name, repository);
   assert.equal(env.GITHUB_SERVER_URL, 'https://github.com');
+  // Hash the workflow path without the changing ref. A renamed workflow
+  // cannot treat its run numbers as comparable to those of another writer.
+  const ref = env.GITHUB_WORKFLOW_REF;
+  assert(ref?.startsWith(repository + '/.github/workflows/') && ref.includes('@refs/'));
   const event = {
+    workflow: digest(ref.slice(0, ref.indexOf('@refs/'))), runNumber: env.GITHUB_RUN_NUMBER,
     repository, number, headSha: pr.head.sha, baseSha: pr.base.sha, proposedMergeSha: env.GITHUB_SHA,
     runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
   };

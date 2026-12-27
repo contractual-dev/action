@@ -109,7 +109,7 @@ export function groups(report) {
 export function render(report, artifact) {
   const repo = 'https://github.com/' + report.repository;
   const link = loc => loc ? ' [source](' + repo + '/blob/' + loc.sha + '/' + loc.file + '#L' + loc.line + ')' : '';
-  const lines = [marker, '## Contractual · ' + (report.hasPrBreaking ? 'Breaking changes introduced' :
+  const lines = [marker, writerStamp(report), '## Contractual · ' + (report.hasPrBreaking ? 'Breaking changes introduced' :
     report.failed ? 'Changeset required' : 'Review passed'), '',
     'Reviewed [' + report.headSha.slice(0, 8) + '](' + repo + '/commit/' + report.headSha + ') · [JSON report](' +
     artifact + ') · [Run](' + repo + '/actions/runs/' + report.runId + '/attempts/' + report.attempt + ')', ''];
@@ -152,9 +152,27 @@ export function render(report, artifact) {
   return body;
 }
 
-export async function upsert(report, artifact, api) {
-  const { number, headSha, baseSha, repository } = report;
-  const body = render(report, artifact);
+// Scope the sequence to one workflow. Run IDs are opaque; only the workflow
+// run number and the attempt within that same run have an ordering.
+const positive = /^[1-9]\d{0,19}$/;
+function writerStamp({ workflow, runNumber, runId, attempt }) {
+  assert.match(workflow, /^[a-f0-9]{64}$/);
+  for (const n of [runNumber, runId, attempt]) assert.match(n, positive);
+  return '<!-- contractual:writer:v1 ' + [workflow, runNumber, runId, attempt].join(' ') + ' -->';
+}
+
+function checkOrder(previous, report) {
+  const stamp = previous?.body.split('\n', 2)[1];
+  if (!stamp?.startsWith('<!-- contractual:writer:')) return; // pre-serialization v1 comment
+  const match = /^<!-- contractual:writer:v1 ([a-f0-9]{64}) ([1-9]\d{0,19}) ([1-9]\d{0,19}) ([1-9]\d{0,19}) -->$/.exec(stamp);
+  assert(match && match[1] === report.workflow, 'Unexpected review writer');
+  const [, , run, id, attempt] = match;
+  assert(BigInt(run) < BigInt(report.runNumber) ||
+    (run === report.runNumber && id === report.runId && BigInt(attempt) <= BigInt(report.attempt)),
+  'Stale review generation');
+}
+
+async function ownedComment(number, api) {
   const comments = [];
   for (let page = 1; ; page++) {
     const batch = await api('issues/' + number + '/comments?per_page=100&page=' + page);
@@ -163,13 +181,47 @@ export async function upsert(report, artifact, api) {
     if (batch.length < 100) break;
   }
   assert(comments.length <= 1, 'Duplicate review comments require inspection');
-  const live = await api('pulls/' + number);
-  assert(live.state === 'open' && live.head.repo?.full_name === repository &&
-    live.base.repo?.full_name === repository && live.head.sha === headSha && live.base.sha === baseSha,
-    'Stale or untrusted PR. No feedback written.');
-  if (comments.length) {
-    if (comments[0].body === body) return comments[0].id;
-    return (await api('issues/comments/' + comments[0].id, 'PATCH', { body })).id;
+  if (!comments.length) return undefined;
+  const { id, body } = comments[0];
+  assert(Number.isSafeInteger(id) && id > 0);
+  return { id, body };
+}
+
+// All writers must share the non-cancelling job lock described in README.md.
+// GitHub's issue-comment API has no atomic PR-head precondition. Checking the
+// live PR alone cannot stop an older PATCH from landing after a newer PATCH.
+export async function upsert(report, artifact, api) {
+  const { number, headSha, baseSha, repository } = report;
+  const body = render(report, artifact);
+  const current = async () => {
+    const live = await api('pulls/' + number);
+    return live.state === 'open' && live.head.repo?.full_name === repository &&
+      live.base.repo?.full_name === repository && live.head.sha === headSha && live.base.sha === baseSha;
+  };
+  const before = await ownedComment(number, api);
+  assert(await current(), 'Stale or untrusted PR. No feedback written.');
+  checkOrder(before, report);
+  // If the PR read was delayed, neither overwrite an intervening update nor
+  // POST a duplicate first comment. Abort instead of retrying the old report.
+  const latest = await ownedComment(number, api);
+  assert.deepEqual(latest, before, 'Stale comment snapshot');
+  if (latest?.body === body) return latest.id;
+
+  const written = latest
+    ? await api('issues/comments/' + latest.id, 'PATCH', { body })
+    : await api('issues/' + number + '/comments', 'POST', { body });
+  assert(Number.isSafeInteger(written.id) && written.id > 0 && (!latest || written.id === latest.id));
+
+  // A push can still land while this writer holds the lock. Withhold the
+  // summary and annotations, and retire only our own exact stale result.
+  if (!await current()) {
+    const visible = await ownedComment(number, api);
+    if (visible?.id === written.id && visible.body === body) {
+      const superseded = [marker, writerStamp(report), '## Contractual · Review superseded', '',
+        'The pull request changed while reporting. See the checks for its current revision.'].join('\n');
+      await api('issues/comments/' + written.id, 'PATCH', { body: superseded });
+    }
+    assert.fail('Stale PR after review write');
   }
-  return (await api('issues/' + number + '/comments', 'POST', { body })).id;
+  return written.id;
 }
