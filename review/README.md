@@ -38,3 +38,29 @@ review reuses that comment ID.
 GitHub does not atomically compare PR refs when updating an issue comment.
 A writer outside this group, forced cancellation or a network failure can
 interrupt reconciliation. Rerun the current analysis to reconcile feedback.
+
+## Review declared consumers
+
+When the native check supplies service declarations, a changed contract shows
+the direct local consumers at both ends of each comparison. For example,
+a PR that removes a Checkout declaration while adding the Storefront service
+might show these lines.
+
+> **Declared workspace consumers**
+>
+> - Merge base → PR head · `checkout` → `storefront`
+> - Last approval → proposed merge · `checkout` → `logistics`, `storefront`
+
+The second line can include a new declaration on the target branch. A missing
+declaration does not prove that a service stopped calling the API. Check the
+consumer implementation and its tests before deciding whether to roll out a
+breaking change. Scoped package references, external repositories and runtime
+usage are outside this comparison.
+
+In the review artifact, read `contracts[].declaredImpact.pr` and
+`contracts[].declaredImpact.cumulative` for the changed scopes. Each side
+(`before` and `after`) lists `providers` and `consumers`. The comment shows up
+to five consumer names per side. Unsafe or long service labels are withheld
+from both the comment and artifact, with `omittedConsumers` or
+`omittedProviders` counts in the artifact. Earlier CLIs omit this evidence.
+Declarations do not change the compatibility or version coverage verdict.

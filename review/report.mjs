@@ -21,6 +21,33 @@ const reason = f => {
   return f.category.replaceAll('-', ' ');
 };
 
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Service names are arbitrary configuration strings. Keep only simple labels
+// in the report and comment. Count the rest so redaction cannot hide a risk.
+function declarations(row) {
+  assert(object(row));
+  const out = {};
+  for (const role of ['providers', 'consumers']) {
+    const names = Object.hasOwn(row, role) ? row[role] : [];
+    assert(Array.isArray(names) && names.every(name => typeof name === 'string' && name.trim()));
+    assert.equal(new Set(names).size, names.length);
+    const visible = names.filter(name => /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._/-]{0,79}$/u.test(name));
+    out[role] = visible;
+    if (visible.length < names.length) {
+      out[role === 'consumers' ? 'omittedConsumers' : 'omittedProviders'] = names.length - visible.length;
+    }
+  }
+  return out;
+}
+
+function consumerList({ consumers, omittedConsumers = 0 }) {
+  const parts = consumers.slice(0, 5).map(code);
+  if (consumers.length > 5) parts.push((consumers.length - 5) + ' more');
+  if (omittedConsumers) parts.push(omittedConsumers + (omittedConsumers === 1 ? ' name withheld' : ' names withheld'));
+  return parts.join(', ') || 'none declared';
+}
+
 // Both phases validate against the event. Never render raw documents, diff
 // values, command diagnostics, arbitrary Markdown or changeset bodies.
 export function project(raw, event, build) {
@@ -71,17 +98,31 @@ export function project(raw, event, build) {
     }
     return { ...mapped, explanation: reason(f) };
   });
+  // Earlier v1 CLIs omit this extension. If either comparison has it,
+  // require observations for every changed contract in both comparisons.
+  const hasDeclarations = Object.hasOwn(raw.pr, 'declaredImpact') || Object.hasOwn(raw.cumulative, 'declaredImpact');
   for (const scope of ['pr', 'cumulative']) {
     const results = raw[scope].results;
     assert(Array.isArray(results));
     assert.equal(new Set(results.map(r => r.contract)).size, results.length);
     assert(results.every(r => names.includes(r.contract)));
+    const { declaredImpact } = raw[scope];
+    if (hasDeclarations && (results.length || declaredImpact !== undefined)) {
+      assert(object(declaredImpact));
+      assert.deepEqual(Object.keys(declaredImpact).sort(), results.map(r => r.contract).sort());
+    }
     for (const c of contracts) {
       const list = findings.filter(f => f.scope === scope && f.contract === c.name);
       const result = results.find(r => r.contract === c.name);
       const breaks = list.filter(f => f.severity === 'breaking').length;
       assert.equal(result ? result.summary.breaking : 0, breaks);
       assert.equal(result ? result.changes.length : 0, list.length);
+      if (hasDeclarations && result) {
+        const row = declaredImpact[c.name];
+        assert(object(row));
+        c.declaredImpact ??= {};
+        c.declaredImpact[scope] = { before: declarations(row.before), after: declarations(row.after) };
+      }
       if (scope === 'pr') assert.equal(c.prBreaking, breaks > 0);
       else c.cumulativeBreaking = breaks > 0;
     }
@@ -126,6 +167,14 @@ export function render(report, artifact) {
     if (c.gateFailed && covered(c)) lines.push('The changeset covers the version bump. The PR still breaks compatibility.', '');
     if (!covered(c)) lines.push(c.status === 'insufficient' ? 'Increase the requested bump to cover the cumulative changes.' :
       'Add or amend a changeset for this contract in this PR.', '');
+    if (c.declaredImpact) {
+      lines.push('**Declared workspace consumers**', '');
+      for (const [scope, label] of [['pr', 'Merge base → PR head'], ['cumulative', 'Last approval → proposed merge']]) {
+        const impact = c.declaredImpact[scope];
+        if (impact) lines.push('- ' + label + ' · ' + consumerList(impact.before) + ' → ' + consumerList(impact.after));
+      }
+      lines.push('', 'Only direct local declarations are shown. Runtime usage and consumer tests are unknown.', '');
+    }
     for (const [heading, items] of [['This pull request', pr], ['Other changes since approval', earlier]]) {
       const rows = items.filter(f => f.contract === c.name);
       if (!rows.length) continue;

@@ -90,3 +90,78 @@ describe('review feedback', () => {
     }
   });
 });
+
+function withImpact() {
+  const raw = fixture();
+  const pr = {
+    before: { consumers: ['old-client'] },
+    after: { providers: ['billing'], consumers: ['checkout', 'storefront'] },
+  };
+  const cumulative = {
+    before: {},
+    after: { consumers: ['checkout', 'logistics', 'storefront'] },
+  };
+  return {
+    ...raw,
+    pr: { ...raw.pr, declaredImpact: { api: pr } },
+    cumulative: { ...raw.cumulative, declaredImpact: { api: cumulative } },
+  };
+}
+
+describe('workspace declarations', () => {
+  it('retains previous consumers and separates both comparisons without changing the gate', () => {
+    const raw = withImpact();
+    const report = project(raw, event, build);
+    expect(report.contracts[0].declaredImpact).toMatchObject({
+      pr: raw.pr.declaredImpact.api,
+      cumulative: raw.cumulative.declaredImpact.api,
+    });
+    const body = render(report, 'url');
+    expect(body).toContain('Merge base → PR head · `old-client` → `checkout`, `storefront`');
+    expect(body).toContain('Last approval → proposed merge · none declared → `checkout`, `logistics`, `storefront`');
+    expect(body).toContain('Runtime usage and consumer tests are unknown.');
+    const old = project(fixture(), event, build);
+    expect(render(old, 'url')).not.toContain('Declared workspace consumers');
+    expect(report.failed).toBe(old.failed);
+    expect(groups(report)).toEqual(groups(old));
+  });
+
+  it('reports no matching declarations without claiming there are no callers', () => {
+    const raw = withImpact();
+    raw.findings = raw.findings.filter(f => f.scope !== 'pr');
+    Object.assign(raw, { pr: { from: build.mergeBase, to: event.headSha, results: [] } });
+    Object.assign(raw.decisions.api, { prBreaking: false, gateFailed: false });
+    raw.cumulative.declaredImpact.api.after = { consumers: [] };
+    const report = project(raw, event, build);
+    expect(report).toMatchObject({ failed: false, hasBreaking: true });
+    expect(render(report, 'url')).toContain('Last approval → proposed merge · none declared → none declared');
+    expect(render(report, 'url')).not.toContain('Merge base → PR head');
+  });
+
+  it('rejects mismatched, duplicate, missing and malformed declaration evidence', () => {
+    for (const declaredImpact of [{}, { other: { before: {}, after: {} } }, { api: { before: {} } },
+      { api: { before: {}, after: { consumers: ['same', 'same'] } } },
+      { api: { before: {}, after: { consumers: null } } }, { api: { before: {}, after: [] } }, undefined]) {
+      const raw = withImpact();
+      expect(() => project({ ...raw, pr: { ...raw.pr, declaredImpact } }, event, build)).toThrow();
+    }
+  });
+
+  it('limits comment size and excludes unsafe service names from both projection and comment', () => {
+    const raw = withImpact();
+    const names = Array.from({ length: 12 }, (_, i) => 'service-' + (i + 10));
+    raw.pr.declaredImpact.api.after = {
+      providers: ['<img src="bad">'],
+      consumers: [...names, 'malicious\n@mention', 'evil`name', 'a'.repeat(2048)],
+    };
+    const report = project(raw, event, build);
+    const body = render(report, 'url');
+    expect(JSON.stringify(report)).not.toMatch(/malicious|mention|evil|<img|a{2048}/);
+    expect(report.contracts[0].declaredImpact.pr.after).toMatchObject({
+      consumers: names, providers: [], omittedProviders: 1, omittedConsumers: 3,
+    });
+    expect(body).toContain('7 more');
+    expect(body).toContain('3 names withheld');
+    expect(body).not.toMatch(/service-21|malicious|mention|evil|<img/);
+  });
+});
