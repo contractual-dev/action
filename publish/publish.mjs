@@ -158,7 +158,7 @@ export function validateReport(result, plan) {
   return projectReceipts(result, plan, false);
 }
 
-export function invoke({ request, release }, { cli, expected, core, token, initial, temp, workspace, onReadback }) {
+export function invoke({ request, release }, { cli, expected, core, token, initial, temp, workspace, onReadback, cwd }) {
   requireFact(request.captureArchives ? request.readOnly && request.githubRelease && typeof onReadback === 'function'
     : !onReadback, 'Archive capture requires read-only release verification');
   const file = realpathSync(cli);
@@ -171,7 +171,7 @@ export function invoke({ request, release }, { cli, expected, core, token, initi
   const home = mkdtempSync(join(temp, 'contractual-publish-'));
   try {
     const out = execFileSync(file, ['action', 'publish'], {
-      input: JSON.stringify({ ...request, initial }), timeout: 330000, maxBuffer: 4 * 1024 * 1024,
+      cwd, input: JSON.stringify({ ...request, initial }), timeout: 330000, maxBuffer: 4 * 1024 * 1024,
       env: { ...gitEnv, HOME: home, TMPDIR: home, NODE_AUTH_TOKEN: token },
       encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
     });

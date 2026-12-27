@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: contractual-dev/contractual
-          ref: badf3b290f22265108c962ae426e27f63f2a2bc0
+          ref: 4ecfa28dc439a749f8f4c4cf31dddc6feb3f7771
           path: native-source
           persist-credentials: false
       - name: Build the native CLI outside the test tree
@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           mv native-source "$RUNNER_TEMP/native-source"
           cd "$RUNNER_TEMP/native-source"
-          test "$(git rev-parse HEAD)" = badf3b290f22265108c962ae426e27f63f2a2bc0
+          test "$(git rev-parse HEAD)" = 4ecfa28dc439a749f8f4c4cf31dddc6feb3f7771
           go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
       - name: Run all Action tests including W1 through W8 with a native candidate
         env:

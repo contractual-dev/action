@@ -79,11 +79,12 @@ current registry bytes. Each retry evaluates each approved package independently
 Only the first publication of a specific package version can use its explicit
 creation grant.
 
-Publish handles one group per run. An explicit existing approval tag can
-select a group alongside default-branch pushes and targeted manual retries.
-The optional finalizer rechecks the approval and registry bytes before updating
-GitHub. Its release and comment effects are tested with a simulated API.
-Selecting all pending approvals remains a policy test with supplied history.
+Publish normally handles one group per run. A default-branch push, an
+existing approval tag or a targeted manual retry can select that group.
+[Manual recovery](publish/README.md#recover-all-pending-approvals) checks each
+historical approval independently and skips completed deliveries.
+The optional finalizer rechecks one approval and its registry bytes before
+updating GitHub. Tests simulate release and comment effects.
 
 ## Modes
 

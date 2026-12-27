@@ -13,6 +13,10 @@ inputs:
   github-token:
     description: Workflow token with contents read, pull requests read and packages read for verification or write for publication
     required: true
+  all-pending:
+    description: Manual recovery only. Requires an explicit all-pending workflow_dispatch input and no other selectors
+    required: false
+    default: 'false'
   approval-sha:
     description: Full approval SHA checked out for a manual retry or read-only verification
     required: false
@@ -38,6 +42,10 @@ outputs:
     description: Publication report schema version
   report-sha256:
     description: Digest of this job's exact evidence, for the trusted finalization job
+  recovery-report-path:
+    description: Separate JSON report for manual all-pending recovery across approvals
+  recovery-report-sha256:
+    description: SHA-256 of the recovery report
   report-path:
     description: Runner-local JSON evidence file
   publish-status:

@@ -18,6 +18,7 @@ This opt-in Linux action publishes stable npm packages after a maintainer merges
 | `initial-package` | Optional exact first-publication grant, such as `@acme/payments-api@3.0.0`. Omit the grant on subsequent versions. |
 | `approval-sha` | Full merge commit for a manual retry or read-only verification. Check out that same commit. |
 | `release-id` | Pair this ID with the exact `approval-sha` for a manual write retry. Read-only verification only requires the approved SHA. |
+| `all-pending` | Explicit manual recovery only. Requires matching workflow dispatch consent. |
 | `group-tag` | Existing lightweight group tag for an approval with `release.tag: true`. Leave empty for tagless approvals. |
 | `verify-only` | Set to `true` with a pinned approval and a token limited to `contents: read`, `pull-requests: read` and `packages: read`. Omit `initial-package`. |
 
@@ -41,6 +42,49 @@ The action checks the merged PR, signed commit, source associations and current 
 Success emits `status=verified`, `approval-sha`, `pr-number`, `release-id` and `receipts`. The receipts contain the exact package, version, reviewed digest, readback status and whether a write was attempted or acknowledged. Check the step summary and install the exact approved version with a separate read-only token to verify consumption.
 
 After interrupted delivery, rerun the job. For a later workflow repair, dispatch on the trusted default branch with `approval-sha` pinned to the earlier merge and its matching `release-id`. The merge must remain in the live branch’s first-parent history. Each retry reconciles against the registry independently. Missing approval evidence, denied access, conflicting bytes or an unverified readback fail the job.
+
+## Recover all pending approvals
+
+Use a dedicated manual workflow restricted to the trusted default branch.
+Declare the following dispatch input and pass
+`all-pending: ${{ inputs.all-pending }}` to the pinned Publish action. Require
+the job condition `if: inputs.all-pending && github.ref_name == github.event.repository.default_branch`.
+Use the same token permissions, serialization and trusted CLI setup as the
+registry job. Check out the dispatch commit with all history and tags and
+disable persisted credentials.
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      all-pending:
+        description: Recheck all approvals and publish missing versions of known packages
+        type: boolean
+        default: false
+        required: true
+```
+
+Both the event and Action input must explicitly select recovery. Omit
+`release-id`, `approval-sha`, `initial-package`, `group-tag` and `verify-only`.
+A push cannot trigger this mode. Creating the first version of a package still
+requires a separate targeted approval and grant.
+
+Recovery walks release record changes in first-parent order. It uses temporary
+detached Git worktrees without checking out producer files. For each npm
+approval it rechecks the signed merge and source associations, verifies any
+group tag, then runs the native CLI in read-only mode. Already verified
+deliveries and Git-only records need no registry write. Only a confirmed
+pending version can trigger a second approval check and normal per-package
+reconciliation. A denied read or missing evidence alone cannot trigger a write.
+
+Collect `recovery-report-path` with an artifact step using `if: always()`
+when the path exists. The JSON identifies each approval and outcome.
+`recovery-report-sha256` covers the exact file. One blocked or incomplete
+group fails the job after independent groups have been checked.
+`published-packages` lists only acknowledged, verified uploads. This mode
+does not create GitHub releases, upload attachments or update comments.
+For those effects, run a targeted retry and pass its single-approval evidence
+to the separate Finalize job.
 
 ## Verify after a workflow repair
 

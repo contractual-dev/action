@@ -1,6 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { Rejected, requireFact } from '../proposal/proposal.mjs';
 import { confirmSelection, emitEvidence, workflowRun } from './evidence.mjs';
+import { manualRecovery, recover } from './recovery.mjs';
 import { approval, invoke, trustedEvent, validateReport } from './publish.mjs';
 
 const env = process.env;
@@ -21,6 +22,12 @@ async function main() {
     requireFact(res.ok, 'GitHub could not confirm approval (HTTP ' + res.status + ')');
     return res.json();
   };
+  const core = input('core-sha');
+  const options = { cli: input('cli'), expected: input('cli-sha256'), core, token,
+    initial: input('initial-package'), temp: env.RUNNER_TEMP, workspace: env.GITHUB_WORKSPACE };
+  if (manualRecovery(env, event, input)) {
+    return recover({ env, event, input, context, api, options, output, summary });
+  }
   const plan = await approval(api, context);
   if (!plan) {
     output('status', 'skipped');
@@ -29,11 +36,9 @@ async function main() {
   }
   await confirmSelection(context, plan, input('release-id'), input('approval-sha'));
   const evidence = workflowRun(env, context);
-  const core = input('core-sha');
   let validated;
   try {
-    const result = invoke(plan, { cli: input('cli'), expected: input('cli-sha256'), core, token,
-      initial: input('initial-package'), temp: env.RUNNER_TEMP, workspace: env.GITHUB_WORKSPACE });
+    const result = invoke(plan, options);
     validated = validateReport(result, plan);
   } catch (error) {
     if (error instanceof Rejected && error.incomplete) {
