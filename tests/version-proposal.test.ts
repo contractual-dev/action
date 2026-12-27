@@ -14,7 +14,7 @@ const origin = { number: 1, mergeSha: first, headSha: head };
 const repository = 'org/service';
 const target = 'master';
 const context = { phase: 'propose', target, repository, baseSha: first,
-  associations: [origin], isAncestor: () => true };
+  associations: [origin], isAncestor: () => true, needsPR: () => false };
 
 function proposal(baseSha = first) {
   const contracts = [{ name: 'payments', prior: '2.4.0', next: '3.0.0' }];
@@ -122,6 +122,13 @@ describe('Version Contracts proposal-only path', () => {
     const verify = { phase: 'verify', headSha: state.tip, number: 9 };
     assert.equal((await run(verify)).changed, false);
     await assert.rejects(run({ ...verify, headSha: head }), /differs/);
+    const previous = state.pr.body;
+    state.pr.body = 'manual notes';
+    await assert.rejects(run(verify), /description differs/);
+    state.pr.body = previous;
+    state.pr.user = { login: 'human', type: 'User' };
+    await assert.rejects(run(verify), /differs/);
+    state.pr.user = { login: 'github-actions[bot]', type: 'Bot' };
     state.base = second;
     await assert.rejects(run(verify), /differs/);
     assert.deepEqual(state.requests, []);
@@ -166,6 +173,25 @@ describe('Version Contracts proposal-only path', () => {
     assert.deepEqual(await landed(api, context, [second]), []);
     pr.merged = false;
     await assert.rejects(landed(api, context, [first]), /Invalid source/);
+  });
+
+  it('waits for a landed merge association and fails closed if it stays unavailable', async () => {
+    const merged = { ...context, needsPR: () => true };
+    let searches = 0;
+    const api = async path => {
+      if (path === 'pulls/1') return {
+        number: 1, merged: true, base: { ref: target, repo: { full_name: repository } },
+        merge_commit_sha: first, head: { sha: head },
+      };
+      return ++searches === 3 ? [{ number: 1, merged_at: 'then', merge_commit_sha: first }] : [];
+    };
+    const pause = async () => {};
+    assert.deepEqual(await landed(api, merged, [first], pause), [origin]);
+    assert.equal(searches, 3);
+    await assert.rejects(landed(api, merged, [first], pause), /Retry after GitHub indexes/);
+    assert.equal(searches, 8);
+    assert.deepEqual(await landed(api, context, [first], pause), []);
+    assert.equal(searches, 9);
   });
 
   it('rejects substitutions, forged associations and paths outside the plan', () => {
