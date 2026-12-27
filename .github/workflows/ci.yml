@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: contractual-dev/contractual
-          ref: 54183471a18719ac88f5e7b2a510fb92ae7e5e88
+          ref: cca939ee9e9a798fe9fb9307c56aa6dc4ef6de8f
           path: native-source
           persist-credentials: false
       - name: Build the native CLI outside the test tree
@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           mv native-source "$RUNNER_TEMP/native-source"
           cd "$RUNNER_TEMP/native-source"
-          test "$(git rev-parse HEAD)" = 54183471a18719ac88f5e7b2a510fb92ae7e5e88
+          test "$(git rev-parse HEAD)" = cca939ee9e9a798fe9fb9307c56aa6dc4ef6de8f
           test "$(go env GOVERSION)" = "$GOTOOLCHAIN"
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
           digest=$(sha256sum "$RUNNER_TEMP/contractual" | cut -d ' ' -f1)

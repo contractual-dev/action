@@ -225,14 +225,30 @@ function sameProposal(pr, context) {
 
 async function existing(api, context, tip, previous) {
   const owner = context.repository.split('/')[0];
-  const list = await api('pulls?state=all&head=' + encodeURIComponent(owner + ':' + branch) + '&per_page=100');
-  const open = list.filter(p => p.state === 'open');
-  requireFact(list.length < 100 && open.length <= 1, 'Ambiguous proposal history');
-  if (!open.length) {
-    requireFact(!list.some(p => p.head.sha === tip && !p.merged_at), 'Proposal was closed without approval');
+  // One branch is reused across releases. Read all pages oldest first so
+  // new proposals do not displace entries we already checked.
+  const head = encodeURIComponent(owner + ':' + branch);
+  const seen = new Set();
+  let pr;
+  let closed = false;
+  for (let page = 1; ; page++) {
+    const rows = await api('pulls?state=all&head=' + head + '&sort=created&direction=asc&per_page=100&page=' + page);
+    requireFact(Array.isArray(rows) && rows.length <= 100, 'Incomplete proposal history');
+    for (const row of rows) {
+      requireFact(Number.isSafeInteger(row.number) && row.number > 0 && !seen.has(row.number) &&
+        ['open', 'closed'].includes(row.state), 'Ambiguous proposal history');
+      seen.add(row.number);
+      if (row.state === 'open') {
+        requireFact(!pr, 'Ambiguous proposal history');
+        pr = row;
+      } else if (row.head.sha === tip && !row.merged_at) closed = true;
+    }
+    if (rows.length < 100) break;
+  }
+  if (!pr) {
+    requireFact(!closed, 'Proposal was closed without approval');
     return null;
   }
-  const pr = open[0];
   requireFact(tip && sameProposal(pr, context) && pr.title === title, 'Unexpected open proposal');
   const hash = digest(canonical(pr.body));
   if (hash !== previous.bodyHash) {

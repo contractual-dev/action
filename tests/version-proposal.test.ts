@@ -36,7 +36,12 @@ function proposal(baseSha = first) {
   };
 }
 
-function fixture() {
+function mergedHistory() {
+  return Array.from({ length: 100 }, (_, i) =>
+    ({ state: 'closed', merged_at: 'then', number: i + 100, head: { sha: first } }));
+}
+
+function fixture(history: unknown[] = []) {
   const state = { base: first, tip: null, commits: {}, pr: null, requests: [], deny: false, move: false };
   const repo = { full_name: repository };
   const live = () => ({ ...state.pr, base: { repo, ref: target, sha: state.cached ? first : state.base },
@@ -46,7 +51,17 @@ function fixture() {
     if (path === 'git/ref/heads/master') return { object: { sha: state.base } };
     if (path === 'git/ref/heads/' + branch) return state.tip ? { object: { sha: state.tip } } : null;
     if (path.startsWith('commits/')) return state.commits[path.slice('commits/'.length)];
-    if (path.startsWith('pulls?')) return state.pr ? [live()] : [];
+    if (path.startsWith('pulls?')) {
+      const params = new URLSearchParams(path.slice('pulls?'.length));
+      assert.equal(params.get('head'), 'org:' + branch);
+      assert.equal(params.get('state'), 'all');
+      assert.equal(params.get('sort'), 'created');
+      assert.equal(params.get('direction'), 'asc');
+      assert.equal(params.get('per_page'), '100');
+      const offset = (Number(params.get('page') ?? 1) - 1) * 100;
+      const rows = state.pr ? [...history, live()] : history;
+      return rows.slice(offset, offset + 100);
+    }
     if (path.startsWith('git/commits/')) return { tree: { sha: 'f'.repeat(40) } };
     if (path === 'git/trees') return { sha: state.base === first ? treeOne : treeTwo };
     if (path === 'git/commits') {
@@ -90,6 +105,39 @@ function fixture() {
 }
 
 describe('Version Contracts proposal-only path', () => {
+  it('opens after 100 merged proposals and reuses the one open PR on the next page', async () => {
+    const { run, state } = fixture(mergedHistory());
+    assert.equal((await run()).number, 9);
+    state.requests = [];
+    assert.deepEqual(await run(), { number: 9, tip: state.tip, changed: false });
+    assert.deepEqual(state.requests, []);
+  });
+
+  it('respects an unapproved closure on a later page', async () => {
+    const { run, state } = fixture(mergedHistory());
+    await run();
+    state.requests = [];
+    state.pr = { ...state.pr, state: 'closed' };
+    await assert.rejects(run(), /closed without approval/);
+    assert.deepEqual(state.requests, []);
+  });
+
+  it('rejects repeated pages without writes', async () => {
+    const { run, state } = fixture([...mergedHistory(), ...mergedHistory()]);
+    await assert.rejects(run(), /Ambiguous proposal history/);
+    assert.deepEqual(state.requests, []);
+  });
+
+  it('rejects two open proposals on different pages without writes', async () => {
+    const history = mergedHistory();
+    const { run, state } = fixture(history);
+    await run();
+    state.requests = [];
+    history[0].state = 'open';
+    await assert.rejects(run(), /Ambiguous proposal history/);
+    assert.deepEqual(state.requests, []);
+  });
+
   it('creates one PR, updates it without force, and repeats without writes', async () => {
     const { run, state } = fixture();
     assert.equal((await run()).number, 9);
