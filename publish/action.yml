@@ -1,0 +1,39 @@
+name: Publish approved contracts
+description: Verify a merged Version Contracts PR and reconcile its exact packages in GitHub Packages
+inputs:
+  cli:
+    description: Absolute path to the pinned native CLI in runner.temp outside the checkout
+    required: true
+  cli-sha256:
+    description: Expected SHA-256 of the trusted CLI executable
+    required: true
+  core-sha:
+    description: Full source commit of the trusted CLI build
+    required: true
+  github-token:
+    description: Workflow token with contents read, pull requests read and packages read for verification or write for publication
+    required: true
+  approval-sha:
+    description: Full approval SHA checked out for a manual retry or read-only verification
+    required: false
+  verify-only:
+    description: Require read-only verification of a pinned approved package without any upload attempts
+    required: false
+    default: 'false'
+  initial-package:
+    description: Authorize first publication of one explicit scoped package and exact version
+    required: false
+outputs:
+  status:
+    description: verified after readback or skipped on an unrelated push
+  approval-sha:
+    description: Merged approval commit
+  pr-number:
+    description: Merged Version Contracts pull request
+  release-id:
+    description: Display ID for the approved contracts
+  receipts:
+    description: JSON array of verified package identities, digests and attempt outcomes
+runs:
+  using: node24
+  main: index.mjs

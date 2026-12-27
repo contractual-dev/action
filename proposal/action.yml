@@ -1,0 +1,39 @@
+name: Version Contracts
+description: Prepare one reviewable, unpublished proposal from a trusted branch or verify its exact files
+inputs:
+  phase:
+    description: plan or propose from the default branch, verify the proposal on a PR or trusted default branch run
+    required: false
+    default: propose
+  pr-number:
+    description: Exact proposal PR number for verify on a trusted push or manual dispatch
+    required: false
+  proposal-sha:
+    description: Exact signed proposal commit for verify on a trusted push or manual dispatch
+    required: false
+  cli:
+    description: Absolute path to the pinned CLI outside the checkout
+    required: true
+  cli-sha256:
+    description: Expected SHA-256 of the trusted CLI executable
+    required: true
+  core-sha:
+    description: Full source commit of the trusted CLI build
+    required: true
+  github-token:
+    description: GitHub token with contents and pull request access (read-only except in propose)
+    required: true
+outputs:
+  pr-number:
+    description: Version Contracts pull request number
+  pr-url:
+    description: Version Contracts pull request URL
+  branch:
+    description: Dedicated proposal branch
+  changed:
+    description: Whether this invocation created or updated a branch or pull request
+  proposal-sha:
+    description: Checked or created branch commit
+runs:
+  using: node24
+  main: index.mjs
