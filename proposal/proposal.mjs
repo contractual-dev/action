@@ -190,14 +190,26 @@ async function guard(api, context, expected) {
   requireFact(refHead(current) === expected, 'Proposal branch changed during review');
 }
 
+const actionsBot = user => user?.login === 'github-actions[bot]' && user.id === 41898282 && user.type === 'Bot';
+
+// GitHub can sign an Actions-authored Git Data API commit as its web-flow
+// identity. This identifies the signer only. The author must still be Actions.
+function trustedCommitter(c) {
+  const signer = c.committer;
+  return actionsBot(signer) ||
+    (signer?.login === 'web-flow' && signer.id === 19864447 && signer.type === 'User' &&
+      c.commit.committer?.name === 'GitHub' && c.commit.committer?.email === 'noreply@github.com');
+}
+
 async function owned(api, tip, context) {
   const c = await api('commits/' + tip);
   const base = c.parents?.[0]?.sha;
   const tree = c.commit?.tree?.sha;
   const bodyHash = c.commit?.message?.trimEnd().split('Contractual-Body: ')[1];
   requireFact(c.sha === tip && sha.test(base) && sha.test(tree) &&
-    c.author?.login === 'github-actions[bot]' && c.committer?.login === 'github-actions[bot]' &&
-    c.commit.verification?.verified === true && /^[0-9a-f]{64}$/.test(bodyHash) &&
+    actionsBot(c.author) && trustedCommitter(c) &&
+    c.commit.verification?.verified === true && c.commit.verification.reason === 'valid' &&
+    /^[0-9a-f]{64}$/.test(bodyHash) &&
     c.commit.message.trimEnd() === signedMessage(base, tree, bodyHash) && [1, 2].includes(c.parents.length),
     'Proposal branch contains manual or unverified edits. Inspect before retrying.');
   requireFact(context.isAncestor(base), 'Proposal source is no longer on the default branch');

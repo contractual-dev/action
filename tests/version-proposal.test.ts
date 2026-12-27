@@ -13,6 +13,8 @@ const head = 'e'.repeat(40);
 const origin = { number: 1, mergeSha: first, headSha: head };
 const repository = 'org/service';
 const target = 'master';
+const actionsBot = { login: 'github-actions[bot]', id: 41898282, type: 'Bot' };
+const githubSigner = { login: 'web-flow', id: 19864447, type: 'User' };
 const context = { phase: 'propose', target, repository, baseSha: first,
   associations: [origin], isAncestor: () => true, needsPR: () => false };
 
@@ -49,9 +51,10 @@ function fixture() {
     if (path === 'git/trees') return { sha: state.base === first ? treeOne : treeTwo };
     if (path === 'git/commits') {
       const sha = state.base === first ? '1'.repeat(40) : '2'.repeat(40);
-      const bot = { login: 'github-actions[bot]' };
-      const commit = { message: data.message, verification: { verified: true }, tree: { sha: data.tree } };
-      state.commits[sha] = { sha, author: bot, committer: bot, commit, parents: data.parents.map(sha => ({ sha })) };
+      const commit = { message: data.message, verification: { verified: true, reason: 'valid' },
+        tree: { sha: data.tree }, committer: { name: 'GitHub', email: 'noreply@github.com' } };
+      state.commits[sha] = { sha, author: state.author ?? actionsBot, committer: state.committer ?? actionsBot,
+        commit, parents: data.parents.map(sha => ({ sha })) };
       if (state.move) state.base = second;
       return { sha, ...commit };
     }
@@ -100,6 +103,36 @@ describe('Version Contracts proposal-only path', () => {
     state.requests = [];
     assert.equal((await run()).changed, false);
     assert.deepEqual(state.requests, []);
+  });
+
+  it('recognizes GitHub signing an Actions-authored commit before writing any ref', async () => {
+    const { state, run } = fixture();
+    state.committer = githubSigner;
+    assert.equal((await run()).number, 9);
+    assert.equal((await run()).changed, false);
+    const verify = { phase: 'verify', number: 9, headSha: state.tip };
+    assert.equal((await run(verify)).changed, false);
+    const signed = state.commits[state.tip].commit;
+    signed.verification.verified = false;
+    await assert.rejects(run(verify), /unverified/);
+    signed.verification.verified = true;
+    state.base = second;
+    assert.equal((await run()).number, 9);
+  });
+
+  it('rejects human-authored, spoofed or unsigned web-flow commits before any ref write', async () => {
+    for (const override of [
+      { author: { login: 'human', id: 1, type: 'User' } },
+      { author: { ...actionsBot, id: 1 } },
+      { committer: { ...githubSigner, id: 1 } },
+      { committer: { ...githubSigner, login: 'other' } },
+    ]) {
+      const { state, run } = fixture();
+      Object.assign(state, { committer: githubSigner }, override);
+      await assert.rejects(run(), /unverified/);
+      assert.equal(state.tip, null);
+      assert.equal(state.pr, null);
+    }
   });
 
   it('recovers after a denied PR creation without a second branch commit', async () => {
