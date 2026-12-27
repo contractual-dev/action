@@ -15,7 +15,9 @@ const deliveryErrors = new Set([
   'content-conflict', 'approval-mismatch', 'private', 'denied', 'recheck', 'defer', 'retry',
 ]);
 
-export function trustedEvent(env, event, requested) {
+export function trustedEvent(env, event, requested, mode = 'false') {
+  const readOnly = mode === 'true';
+  requireFact((mode === 'false' || readOnly && sha.test(requested)), 'Verification needs an explicit approval SHA');
   const repository = env.GITHUB_REPOSITORY;
   const target = event.repository?.default_branch;
   const push = env.GITHUB_EVENT_NAME === 'push';
@@ -23,24 +25,25 @@ export function trustedEvent(env, event, requested) {
     repository === event.repository?.full_name && /^[\w.-]+\/[\w.-]+$/.test(repository) &&
     target && safeName.test(target) && env.GITHUB_REF === 'refs/heads/' + target &&
     sha.test(env.GITHUB_SHA), 'Require a trusted default branch checkout');
-  requireFact(push ? !requested && event.after === env.GITHUB_SHA && !event.deleted && !event.forced
+  requireFact(push ? (!requested || readOnly) && event.after === env.GITHUB_SHA && !event.deleted && !event.forced
     : env.GITHUB_EVENT_NAME === 'workflow_dispatch' && (!requested || sha.test(requested)),
     'Only a default branch push or pinned manual retry can publish');
-  return { repository, target, push, before: event.before, approvalSha: requested || env.GITHUB_SHA };
+  return { repository, target, push, readOnly, tipSha: env.GITHUB_SHA,
+    before: event.before, approvalSha: requested || env.GITHUB_SHA };
 }
 
 // A signed commit is insufficient by itself. Bind it to both parents of
 // the actual merge, the approved default branch, and the merged pull request.
 export async function approval(api, context, run = git, pause) {
-  const { repository, target, approvalSha, push, before } = context;
+  const { repository, target, approvalSha, push, before, readOnly, tipSha } = context;
   requireFact(run(['rev-parse', 'HEAD']) === approvalSha &&
     run(['rev-parse', '--is-shallow-repository']) === 'false', 'Check out the approval with full history');
   const parents = run(['rev-list', '--parents', '-1', approvalSha]).split(' ');
   const [, baseSha, proposalSha] = parents;
   const current = run(['ls-tree', approvalSha, '--', record]);
-  if (push && (!baseSha || current === run(['ls-tree', baseSha, '--', record]))) return null;
+  if (push && !readOnly && (!baseSha || current === run(['ls-tree', baseSha, '--', record]))) return null;
   requireFact(parents.length === 3 && sha.test(baseSha) && sha.test(proposalSha) &&
-    (!push || before === baseSha) && current.startsWith('100644 blob ') &&
+    (!push || readOnly || before === baseSha) && current.startsWith('100644 blob ') &&
     current !== run(['ls-tree', baseSha, '--', record]), 'Expected one merged release record and two exact parents');
   const facts = await landed(api, { repository, target, needsPR: () => true }, [approvalSha], pause);
   const number = facts[0].number;
@@ -79,6 +82,14 @@ export async function approval(api, context, run = git, pause) {
     run(['rev-list', '--first-parent', baseSha + '..' + tip]).split('\n').includes(approvalSha)),
     'Approval is absent from current default branch first-parent history');
   const request = { protocolVersion: 1, repository, branch: target, baseSha, proposalSha, approvalSha };
+  if (readOnly) {
+    // Reject a stale repair even if a newer approval was later reverted to
+    // identical bytes. The current release record must still originate here.
+    requireFact(tip === tipSha && run(['ls-tree', tip, '--', record]) === current &&
+      run(['log', '--first-parent', '-1', '--format=%H', tip, '--', record]) === approvalSha,
+      'A newer release record or a different default branch tip superseded this verification');
+    request.readOnly = true;
+  }
   return { request, release, number };
 }
 
@@ -108,7 +119,8 @@ export function validateReport(result, { request, release }) {
       member.version === r.version && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(r.version) &&
       member.digest === r.digest && /^[0-9a-f]{64}$/.test(r.digest) &&
       r.status === 'verified' && r.verified === true &&
-      typeof r.attempted === 'boolean' && typeof r.uploaded === 'boolean' && (!r.uploaded || r.attempted),
+      typeof r.attempted === 'boolean' && typeof r.uploaded === 'boolean' && (!r.uploaded || r.attempted) &&
+      (!request.readOnly || !r.attempted && !r.uploaded && !r.evidence?.uploadStatus),
       'Unverified or unexpected package receipt');
     seen.add(r.contract);
     return { contract: r.contract, package: r.package, version: r.version, digest: r.digest,
@@ -122,6 +134,7 @@ export function invoke({ request, release }, { cli, expected, core, token, initi
   requireFact(isAbsolute(cli) && file.startsWith(realpathSync(temp) + sep) &&
     !file.startsWith(realpathSync(workspace) + sep) && statSync(file).isFile() && sha.test(core) &&
     digest(readFileSync(file)) === expected, 'Verify the pinned CLI outside the repository');
+  requireFact(!request.readOnly || !initial, 'Read-only verification cannot authorize a first publication');
   requireFact(!initial || release.contracts.some(m => m.npm && initial === m.npm.name + '@' + m.version),
     'First publication must name an approved package at this exact version');
   const home = mkdtempSync(join(temp, 'contractual-publish-'));

@@ -11,11 +11,15 @@ inputs:
     description: Full source commit of the trusted CLI build
     required: true
   github-token:
-    description: Workflow token with contents read, pull requests read and packages write
+    description: Workflow token with contents read, pull requests read and packages read for verification or write for publication
     required: true
   approval-sha:
-    description: Exact prior approval on the default branch for a manual retry with that commit checked out
+    description: Full approval SHA checked out for a manual retry or read-only verification
     required: false
+  verify-only:
+    description: Require read-only verification of a pinned approved package without any upload attempts
+    required: false
+    default: 'false'
   initial-package:
     description: Authorize first publication of one explicit scoped package and exact version
     required: false

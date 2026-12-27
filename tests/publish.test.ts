@@ -92,6 +92,42 @@ describe('Merged contract publication', () => {
     assert.throws(() => trustedEvent({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' }, event, 'main'));
   });
 
+  it('rechecks a pinned merge on a later trusted push with an unchanged release record', async () => {
+    const f = fixture();
+    const original = f.context.approvalSha;
+    const tip = f.tip.object.sha = f.commit();
+    f.run(['switch', '-q', '--detach', original]);
+    const context = trustedEvent({ ...env, GITHUB_SHA: tip }, { ...event, after: tip, before: original },
+      original, 'true');
+    const plan = await approval(f.api, context, f.run);
+    assert.deepEqual(plan.request, { ...f.plan.request, readOnly: true });
+    await assert.rejects(approval(f.api, { ...context, tipSha: sha }, f.run), /superseded/);
+    assert.throws(() => trustedEvent(env, event, '', 'true'), /approval/);
+    assert.throws(() => trustedEvent(env, event, original, 'yes'), /approval/);
+    assert.throws(() => trustedEvent(env, event, 'main', 'true'), /approval/);
+    assert.deepEqual(validateReport(f.result, plan).receipts, f.result.receipts);
+    for (const attempt of [{ attempted: true }, { attempted: true, uploaded: true },
+      { evidence: { uploadStatus: 201 } }]) {
+      assert.throws(() => validateReport({ ...f.result, receipts: [{ ...f.result.receipts[0], ...attempt }] }, plan));
+    }
+  });
+
+  it('refuses an approval superseded and then restored on the default branch', async () => {
+    const f = fixture();
+    const path = join(f.workspace, '.contractual/release.json');
+    const original = f.context.approvalSha;
+    writeFileSync(path, '{"producer":"different"}');
+    f.tip.object.sha = f.commit();
+    f.run(['switch', '-q', '--detach', original]);
+    const check = () => approval(f.api, { ...f.context, readOnly: true, tipSha: f.tip.object.sha }, f.run);
+    await assert.rejects(check(), /superseded/);
+    f.run(['switch', '-q', 'main']);
+    writeFileSync(path, JSON.stringify(f.plan.release));
+    f.tip.object.sha = f.commit();
+    f.run(['switch', '-q', '--detach', original]);
+    await assert.rejects(check(), /superseded/);
+  });
+
   it('matches the actual merged Git tree, bot identity, source PRs and signed description on each retry', async () => {
     const f = fixture();
     assert.deepEqual(await approval(f.api, f.context, f.run), f.plan);
@@ -166,6 +202,12 @@ console.log(${JSON.stringify(JSON.stringify(result))});`;
     assert.deepEqual(readdirSync(dir).sort(), ['checkout', 'cli']);
     assert.throws(() => invoke(plan, { ...options, initial: '@org/another@3.0.0' }), /First publication/);
     assert.throws(() => invoke(plan, { ...options, expected: sha }), /pinned CLI/);
+    const read = { ...plan, request: { ...plan.request, readOnly: true } };
+    assert.throws(() => invoke(read, options), /cannot authorize/);
+    const verification = file.replace(JSON.stringify({ ...plan.request, initial: grant }),
+      JSON.stringify({ ...read.request, initial: '' }));
+    writeFileSync(cli, verification);
+    assert.deepEqual(invoke(read, { ...options, expected: digest(verification), initial: '' }), result);
     const failure = '#!/bin/sh\necho "$NODE_AUTH_TOKEN" >&2\nexit 1\n';
     writeFileSync(cli, failure);
     assert.throws(() => invoke(plan, { ...options, expected: digest(failure) }),
