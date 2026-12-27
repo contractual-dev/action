@@ -73,10 +73,11 @@ async function main() {
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
         body: data ? JSON.stringify(data) : undefined,
       });
+      if (response.status === 404 && method === 'GET' && endpoint.startsWith('git/ref/heads/')) return null;
       if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
       return response.json();
     };
-    const id = await upsert(report, artifact, api);
+    const id = await upsert(report, artifact, api, { base: pr.base.ref, head: pr.head.ref });
     assert(Number.isSafeInteger(id));
     console.log('Contractual review comment ' + id);
     output('comment-id', id);

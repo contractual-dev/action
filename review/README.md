@@ -10,6 +10,7 @@ jobs:
     needs: analyze
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: write
     concurrency:
       group: contractual-review-writer-${{ github.event.pull_request.number }}
@@ -26,7 +27,9 @@ stamped comment. The writer needs a fresh analysis artifact on each attempt, so
 rerun the analysis job and its dependents together.
 
 The lock serializes the comment mutations. Within it, the action checks the
-current head, base, writer generation, unique comment owner and unchanged body.
+event, live PR, writer generation, unique comment owner and unchanged body.
+It reads the actual base and head Git refs before and after publishing. This
+requires read access to repository contents even with pull request write access.
 It accepts an existing v1 comment without a generation during the first upgrade.
 If the PR changes during a write, the action withholds annotations and replaces
 its own exact obsolete result with a short superseded notice. The next current

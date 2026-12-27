@@ -190,13 +190,24 @@ async function ownedComment(number, api) {
 // All writers must share the non-cancelling job lock described in README.md.
 // GitHub's issue-comment API has no atomic PR-head precondition. Checking the
 // live PR alone cannot stop an older PATCH from landing after a newer PATCH.
-export async function upsert(report, artifact, api) {
+export async function upsert(report, artifact, api, refs) {
   const { number, headSha, baseSha, repository } = report;
   const body = render(report, artifact);
   const current = async () => {
     const live = await api('pulls/' + number);
-    return live.state === 'open' && live.head.repo?.full_name === repository &&
-      live.base.repo?.full_name === repository && live.head.sha === headSha && live.base.sha === baseSha;
+    if (live.state !== 'open' || live.head.repo?.full_name !== repository ||
+      live.base.repo?.full_name !== repository || live.head.sha !== headSha || live.base.sha !== baseSha ||
+      live.base.ref !== refs.base || live.head.ref !== refs.head) return false;
+    // PR metadata can lag the branch tips. Compare the authoritative Git refs
+    // even when both SHAs in the live PR still match the event.
+    const matches = async (name, expected) => {
+      const parts = name.split('/');
+      assert(parts.every(p => p && p !== '.' && p !== '..'), 'Invalid branch ref');
+      const ref = await api('git/ref/heads/' + parts.map(encodeURIComponent).join('/'));
+      return ref?.ref === 'refs/heads/' + name && ref.object?.type === 'commit' && ref.object.sha === expected;
+    };
+    const [base, head] = await Promise.all([matches(refs.base, baseSha), matches(refs.head, headSha)]);
+    return base && head;
   };
   const before = await ownedComment(number, api);
   assert(await current(), 'Stale or untrusted PR. No feedback written.');

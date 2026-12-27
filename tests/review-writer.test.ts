@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { marker, render, upsert } from '../review/report.mjs';
 
 const repo = { full_name: 'team/service' };
+const refs = { base: 'master', head: 'feature/review#1' };
 const old = {
   repository: repo.full_name, number: 3, headSha: 'b'.repeat(40), baseSha: 'a'.repeat(40),
   runId: '22', attempt: '1', runNumber: '9', workflow: 'f'.repeat(64),
@@ -15,6 +16,7 @@ type Comment = { id: number; user: typeof bot; body: string };
 function github() {
   const state = {
     live: old,
+    actual: { base: '', head: '' },
     comments: [{ id: 15, user: bot, body: marker + '\nlegacy' }] as Comment[],
     writes: [] as string[],
     onRead: async () => {},
@@ -22,12 +24,17 @@ function github() {
   };
   const api = async (path: string, method = 'GET', data?: { body: string }) => {
     if (method === 'GET') {
+      if (path === 'git/ref/heads/master' || path === 'git/ref/heads/feature/review%231') {
+        const side = path.endsWith('/master') ? 'base' : 'head';
+        const sha = state.actual[side] || state.live[side === 'base' ? 'baseSha' : 'headSha'];
+        return { ref: 'refs/heads/' + refs[side], object: { type: 'commit', sha } };
+      }
       if (path === 'pulls/3') {
         const { headSha, baseSha } = state.live;
         const hook = state.onRead;
         state.onRead = async () => {};
         await hook();
-        return { state: 'open', head: { repo, sha: headSha }, base: { repo, sha: baseSha } };
+        return { state: 'open', head: { repo, ref: refs.head, sha: headSha }, base: { repo, ref: refs.base, sha: baseSha } };
       }
       if (path === 'issues/3/comments?per_page=100&page=1') return structuredClone(state.comments);
       throw new Error('Unexpected read ' + path);
@@ -42,10 +49,24 @@ function github() {
     await hook();
     return result;
   };
-  return { state, run: (report: Report) => upsert(report, 'url', api) };
+  return { state, run: (report: Report) => upsert(report, 'url', api, refs) };
 }
 
 describe('serialized review writer', () => {
+  it.each(['base', 'head'] as const)('rejects stale PR metadata when the Git %s ref has moved', async side => {
+    const { state, run } = github();
+    state.actual[side] = 'c'.repeat(40);
+    await expect(run(old)).rejects.toThrow(/Stale/);
+    expect(state.writes).toHaveLength(0);
+  });
+
+  it.each(['base', 'head'] as const)('retires a write when only the Git %s ref changes during PATCH', async side => {
+    const { state, run } = github();
+    state.onWrite = async () => { state.actual[side] = 'd'.repeat(40); };
+    await expect(run(old)).rejects.toThrow(/Stale/);
+    expect(state.comments[0].body).toContain('Review superseded');
+  });
+
   it.each([false, true])('rejects an old GET delayed until a newer write (empty=%s)', async empty => {
     const { state, run } = github();
     if (empty) state.comments = [];

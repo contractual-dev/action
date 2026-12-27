@@ -65,21 +65,27 @@ describe('review feedback', () => {
   it('updates only the marked bot comment, and never writes to a stale head or base', async () => {
     const report = project(fixture(), event, build);
     const repo = { full_name: event.repository };
-    const live = { state: 'open', head: { repo, sha: event.headSha }, base: { repo, sha: event.baseSha } };
+    const refs = { head: 'feature', base: 'main' };
+    const live = { state: 'open', head: { repo, ref: refs.head, sha: event.headSha }, base: { repo, ref: refs.base, sha: event.baseSha } };
     const api = vi.fn(async (path: string) => {
       if (path.startsWith('issues/7/comments?')) return [
         { id: 1, user: { login: 'user', type: 'User' }, body: marker + '\n' },
         { id: 2, user: { login: 'github-actions[bot]', type: 'Bot' }, body: marker + '\nold' },
       ];
       if (path === 'pulls/7') return live;
+      if (path.startsWith('git/ref/heads/')) {
+        const branch = path.endsWith('/main') ? live.base : live.head;
+        return { ref: 'refs/heads/' + branch.ref, object: { type: 'commit', sha: branch.sha } };
+      }
       return { id: 2 };
     });
-    expect(await upsert(report, 'url', api)).toBe(2);
+    expect(await upsert(report, 'url', api, refs)).toBe(2);
     expect(api).toHaveBeenCalledWith('issues/comments/2', 'PATCH', expect.anything());
-    expect(api).toHaveBeenLastCalledWith('pulls/7');
+    expect(api).toHaveBeenCalledWith('git/ref/heads/main');
+    expect(api).toHaveBeenCalledWith('git/ref/heads/feature');
     for (const field of ['headSha', 'baseSha']) {
       api.mockClear();
-      await expect(upsert({ ...report, [field]: approved }, 'url', api)).rejects.toThrow(/Stale/);
+      await expect(upsert({ ...report, [field]: approved }, 'url', api, refs)).rejects.toThrow(/Stale/);
       expect(api).toHaveBeenCalledTimes(2);
     }
   });
