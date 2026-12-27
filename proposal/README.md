@@ -1,0 +1,25 @@
+# Version Contracts candidate
+
+Use this experimental subaction with a pinned native CLI that implements `action proposal`. It prepares an unpublished change for review. It cannot approve, merge, tag, publish or create a release.
+
+## Workflow setup
+
+Run the Action on Linux and pin the Action and CLI source to reviewed commits. Build the CLI outside the working tree from that trusted source. Check out the producer repository with `fetch-depth: 0` and `persist-credentials: false`. Supply `cli` as an absolute executable path under `runner.temp`, `cli-sha256` as its trusted SHA-256 digest, `core-sha` as the source commit and `github-token` as the job's `github.token`.
+
+| Phase | Event and checkout | Job permissions |
+| --- | --- | --- |
+| `plan` | Push or manual dispatch on the default branch. Check out `github.sha`. No writes. | Contents read, pull requests read |
+| `propose` (default) | Same events and checkout. Serialize writers per repository with `cancel-in-progress: false`. | Contents write, pull requests write |
+| `verify` | Same-repository `pull_request` from `contractual/version-contracts` into the default branch. Check out `github.event.pull_request.base.sha`. | Contents read, pull requests read |
+
+Start with `plan`. Enable `propose` only on the trusted branch. Keep ordinary PR feedback separate from the proposal verifier. Never execute proposed code with the writer token.
+
+The writer requires [permission to create pull requests](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests). GitHub can hold checks on a [workflow-created PR](https://docs.github.com/en/actions/concepts/security/github_token) for approval. A maintainer with write access can authorize those workflows from the PR after reviewing the changes. Approving a workflow does not approve the proposal.
+
+## Verification and recovery
+
+Each phase recomputes the plan from the exact base and verified GitHub associations. The Action constructs the expected tree with a temporary Git index. The writer checks the tree returned by GitHub, preserves its prior branch tip as a parent and refreshes one bot-owned PR without force. The verifier compares the recomputed tree and description with the signed proposal and checks live refs.
+
+Only GitHub Actions bot commits and PRs are supported. Preserve the generated branch and description. For human edits, inspect the discrepancy and reconcile it before retrying. If GitHub denies PR creation after the branch is ready, correct permissions and rerun on the current base. A merge awaiting indexing also requires a retry. Identical input produces no further writes.
+
+Inspect `pr-number`, `pr-url`, `proposal-sha`, `branch` and `changed` in the job outputs. A dry run or empty plan has no proposal number. The candidate does not implement registry delivery or approval processing.
