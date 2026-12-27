@@ -22,7 +22,7 @@ async function main() {
     env.GITHUB_SERVER_URL === 'https://github.com' && token &&
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(target), 'Unexpected repository or default branch');
   const context = { repository, phase, target };
-  if (phase === 'verify') {
+  if (phase === 'verify' && env.GITHUB_EVENT_NAME === 'pull_request') {
     const pr = event.pull_request;
     requireFact(env.GITHUB_EVENT_NAME === 'pull_request' && pr?.state === 'open' &&
       pr.base?.repo?.full_name === repository && pr.head?.repo?.full_name === repository &&
@@ -30,10 +30,17 @@ async function main() {
       Number.isSafeInteger(pr.number) && pr.number > 0, 'Only the same-repository proposal PR can be verified');
     Object.assign(context, { number: pr.number, baseSha: pr.base.sha, headSha: pr.head.sha });
   } else {
-    requireFact(['plan', 'propose'].includes(phase) && ['push', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME) &&
+    requireFact(['plan', 'propose', 'verify'].includes(phase) && ['push', 'workflow_dispatch'].includes(env.GITHUB_EVENT_NAME) &&
       env.GITHUB_REF === 'refs/heads/' + target && (env.GITHUB_EVENT_NAME !== 'push' ||
         (event.after === env.GITHUB_SHA && !event.deleted && !event.forced)), 'Expected a trusted default branch event');
     context.baseSha = env.GITHUB_SHA;
+    if (phase === 'verify') {
+      const number = Number(input('pr-number'));
+      const headSha = input('proposal-sha');
+      requireFact(Number.isSafeInteger(number) && number > 0 && String(number) === input('pr-number') &&
+        sha.test(headSha), 'Pin both the proposal number and commit for a default branch verification');
+      Object.assign(context, { number, headSha });
+    }
   }
   const { baseSha } = context;
   requireFact(sha.test(baseSha) && sha.test(input('core-sha')), 'Invalid base or CLI identity');

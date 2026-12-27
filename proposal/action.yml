@@ -2,9 +2,15 @@ name: Version Contracts
 description: Prepare one reviewable, unpublished proposal from a trusted branch or verify its exact files
 inputs:
   phase:
-    description: plan or propose from the default branch, verify on the proposal pull request
+    description: plan or propose from the default branch, verify the proposal on a PR or trusted default branch run
     required: false
     default: propose
+  pr-number:
+    description: Exact proposal PR number for verify on a trusted push or manual dispatch
+    required: false
+  proposal-sha:
+    description: Exact signed proposal commit for verify on a trusted push or manual dispatch
+    required: false
   cli:
     description: Absolute path to the pinned CLI outside the checkout
     required: true

@@ -22,7 +22,7 @@ export function requireFact(condition, diagnostic) {
 // commands, tokens or configuration to the CLI via inherited environment.
 export const gitEnv = {
   PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0',
+  GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0',
 };
 export function git(args, options = {}) {
   return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
@@ -201,7 +201,7 @@ function trustedCommitter(c) {
       c.commit.committer?.name === 'GitHub' && c.commit.committer?.email === 'noreply@github.com');
 }
 
-async function owned(api, tip, context) {
+export async function owned(api, tip, context) {
   const c = await api('commits/' + tip);
   const base = c.parents?.[0]?.sha;
   const tree = c.commit?.tree?.sha;
@@ -253,7 +253,7 @@ export async function apply(api, context, plan, files, tree) {
   const previous = tip ? await owned(api, tip, context) : null;
   if (phase === 'verify') {
     const pr = await api('pulls/' + context.number);
-    requireFact(files.length && tip === context.headSha && sameProposal(pr, context) &&
+    requireFact(pr.number === context.number && files.length && tip === context.headSha && sameProposal(pr, context) &&
       previous?.base === baseSha && previous.tree === tree, 'Proposal differs from the current plan');
     requireFact(pr.title === title && digest(canonical(pr.body)) === previous.bodyHash &&
       previous.bodyHash === digest(render(plan)), 'Proposal description differs from the signed plan');

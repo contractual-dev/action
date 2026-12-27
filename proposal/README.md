@@ -12,6 +12,8 @@ Run the Action on Linux and pin the Action and CLI source to reviewed commits. B
 | `propose` (default) | Same events and checkout. Serialize writers per repository with `cancel-in-progress: false`. | Contents write, pull requests write |
 | `verify` | Same-repository `pull_request` from `contractual/version-contracts` into the default branch. Check out `github.event.pull_request.base.sha`. | Contents read, pull requests read |
 
+For an independent read-only check, follow the writer with a separate job on the same default-branch push or manual dispatch. Check out `github.sha` with full history and call `verify` with the writer’s `pr-number` and `proposal-sha` outputs. Skip that job when the plan is empty. Verification checks the standing proposal, never approves a pending workflow run, and fails if either branch moved.
+
 Start with `plan`. Enable `propose` only on the trusted branch. Keep ordinary PR feedback separate from the proposal verifier. Never execute proposed code with the writer token.
 
 The writer requires [permission to create pull requests](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests). GitHub can hold checks on a [workflow-created PR](https://docs.github.com/en/actions/concepts/security/github_token) for approval. A maintainer with write access can authorize those workflows from the PR after reviewing the changes. Approving a workflow does not approve the proposal.
