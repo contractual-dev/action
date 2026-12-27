@@ -8,28 +8,33 @@ const record = '.contractual/release.json';
 const safeName = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 const errorCodes = new Set([
   'invalid-publication-request', 'approval-mismatch', 'publication-policy',
-  'package-unavailable', 'registry-unavailable', 'publication-incomplete',
+  'archive-unavailable', 'package-unavailable', 'registry-unavailable', 'publication-incomplete',
 ]);
 const deliveryErrors = new Set([
   'pending', 'unresolved', 'pack-failed', 'npm-unavailable', 'identity-conflict', 'integrity-failure',
   'content-conflict', 'approval-mismatch', 'private', 'denied', 'recheck', 'defer', 'retry',
 ]);
 
-export function trustedEvent(env, event, requested, mode = 'false') {
+export function trustedEvent(env, event, requested, mode = 'false', groupTag = '') {
   const readOnly = mode === 'true';
   requireFact((mode === 'false' || readOnly && sha.test(requested)), 'Verification needs an explicit approval SHA');
   const repository = env.GITHUB_REPOSITORY;
   const target = event.repository?.default_branch;
   const push = env.GITHUB_EVENT_NAME === 'push';
+  const tagged = push && groupTag && env.GITHUB_REF === 'refs/tags/' + groupTag;
+  requireFact(!groupTag || (groupTag.length <= 248 && /^[0-9a-f]{7}-[a-z]+-[a-z]+-[a-z]+$/.test(groupTag)),
+    'Invalid group tag');
+  requireFact(!tagged || (event.ref === env.GITHUB_REF && event.created === true &&
+    (!requested || requested === env.GITHUB_SHA)), 'Only an exact group tag creation is eligible');
   requireFact(env.GITHUB_SERVER_URL === 'https://github.com' &&
     repository === event.repository?.full_name && /^[\w.-]+\/[\w.-]+$/.test(repository) &&
-    target && safeName.test(target) && env.GITHUB_REF === 'refs/heads/' + target &&
+    target && safeName.test(target) && (tagged || env.GITHUB_REF === 'refs/heads/' + target) &&
     sha.test(env.GITHUB_SHA), 'Require a trusted default branch checkout');
   requireFact(push ? (!requested || readOnly) && event.after === env.GITHUB_SHA && !event.deleted && !event.forced
     : env.GITHUB_EVENT_NAME === 'workflow_dispatch' && (!requested || sha.test(requested)),
     'Only a default branch push or pinned manual retry can publish');
   return { repository, target, push, readOnly, tipSha: env.GITHUB_SHA,
-    before: event.before, approvalSha: requested || env.GITHUB_SHA };
+    before: event.before, groupTag, tagged: Boolean(tagged), approvalSha: requested || env.GITHUB_SHA };
 }
 
 // A signed commit is insufficient by itself. Bind it to both parents of
@@ -41,9 +46,9 @@ export async function approval(api, context, run = git, pause) {
   const parents = run(['rev-list', '--parents', '-1', approvalSha]).split(' ');
   const [, baseSha, proposalSha] = parents;
   const current = run(['ls-tree', approvalSha, '--', record]);
-  if (push && !readOnly && (!baseSha || current === run(['ls-tree', baseSha, '--', record]))) return null;
+  if (push && !context.tagged && !readOnly && (!baseSha || current === run(['ls-tree', baseSha, '--', record]))) return null;
   requireFact(parents.length === 3 && sha.test(baseSha) && sha.test(proposalSha) &&
-    (!push || readOnly || before === baseSha) && current.startsWith('100644 blob ') &&
+    (!push || context.tagged || readOnly || before === baseSha) && current.startsWith('100644 blob ') &&
     current !== run(['ls-tree', baseSha, '--', record]), 'Expected one merged release record and two exact parents');
   const facts = await landed(api, { repository, target, needsPR: () => true }, [approvalSha], pause);
   const number = facts[0].number;
@@ -82,15 +87,26 @@ export async function approval(api, context, run = git, pause) {
     run(['rev-list', '--first-parent', baseSha + '..' + tip]).split('\n').includes(approvalSha)),
     'Approval is absent from current default branch first-parent history');
   const request = { protocolVersion: 1, repository, branch: target, baseSha, proposalSha, approvalSha };
+  if (context.groupTag) {
+    requireFact(context.groupTag === approvalSha.slice(0, 7) + '-' + release.words, 'Group tag differs from approval');
+    await verifyTag(api, context.groupTag, approvalSha);
+    request.groupTag = context.groupTag;
+  }
   if (readOnly) {
     // Reject a stale repair even if a newer approval was later reverted to
     // identical bytes. The current release record must still originate here.
-    requireFact(tip === tipSha && run(['ls-tree', tip, '--', record]) === current &&
-      run(['log', '--first-parent', '-1', '--format=%H', tip, '--', record]) === approvalSha,
+    requireFact(context.groupTag || (tip === tipSha && run(['ls-tree', tip, '--', record]) === current &&
+      run(['log', '--first-parent', '-1', '--format=%H', tip, '--', record]) === approvalSha),
       'A newer release record or a different default branch tip superseded this verification');
     request.readOnly = true;
   }
   return { request, release, number };
+}
+
+export async function verifyTag(api, groupTag, approvalSha) {
+  const ref = await api('git/ref/tags/' + groupTag);
+  requireFact(ref.ref === 'refs/tags/' + groupTag && ref.object?.type === 'commit' &&
+    ref.object.sha === approvalSha, 'Need the approved lightweight tag at the full approval SHA');
 }
 
 function safeEvidence(data) {
@@ -106,7 +122,7 @@ function safeEvidence(data) {
 
 // Project a complete set of independently identified receipts. A partially
 // verified set is publish evidence only when the CLI also reported failure.
-function projectReceipts(result, { request, release }, incomplete) {
+export function projectReceipts(result, { request, release }, incomplete) {
   const members = release.contracts.filter(c => c.npm);
   const { approvalSha, repository } = request;
   requireFact(result?.protocolVersion === 1 && result.repository === repository &&
@@ -120,6 +136,8 @@ function projectReceipts(result, { request, release }, incomplete) {
       member.npm.name === r.package && /^@[a-z0-9._-]+\/[a-z0-9._-]+$/.test(r.package) &&
       member.version === r.version && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(r.version) &&
       member.digest === r.digest && /^[0-9a-f]{64}$/.test(r.digest) &&
+      (r.archiveSha256 === undefined || (r.verified && typeof r.archiveSha256 === 'string' &&
+        /^[0-9a-f]{64}$/.test(r.archiveSha256))) &&
       (r.status === 'verified' && r.verified === true ||
         incomplete && r.verified === false && r.uploaded === false && deliveryErrors.has(r.status)) &&
       typeof r.attempted === 'boolean' && typeof r.uploaded === 'boolean' && (!r.uploaded || r.attempted) &&
@@ -127,6 +145,7 @@ function projectReceipts(result, { request, release }, incomplete) {
       'Unverified or unexpected package receipt');
     seen.add(r.contract);
     return { contract: r.contract, package: r.package, version: r.version, digest: r.digest,
+      ...(r.archiveSha256 && { archiveSha256: r.archiveSha256 }),
       status: r.status, verified: r.verified, attempted: r.attempted, uploaded: r.uploaded, ...safeEvidence(r.evidence) };
   });
   requireFact(new Set(receipts.map(r => r.package)).size === receipts.length,
@@ -139,7 +158,9 @@ export function validateReport(result, plan) {
   return projectReceipts(result, plan, false);
 }
 
-export function invoke({ request, release }, { cli, expected, core, token, initial, temp, workspace }) {
+export function invoke({ request, release }, { cli, expected, core, token, initial, temp, workspace, onReadback }) {
+  requireFact(request.captureArchives ? request.readOnly && request.githubRelease && typeof onReadback === 'function'
+    : !onReadback, 'Archive capture requires read-only release verification');
   const file = realpathSync(cli);
   requireFact(isAbsolute(cli) && file.startsWith(realpathSync(temp) + sep) &&
     !file.startsWith(realpathSync(workspace) + sep) && statSync(file).isFile() && sha.test(core) &&
@@ -154,7 +175,9 @@ export function invoke({ request, release }, { cli, expected, core, token, initi
       env: { ...gitEnv, HOME: home, TMPDIR: home, NODE_AUTH_TOKEN: token },
       encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
     });
-    return JSON.parse(out);
+    const report = JSON.parse(out);
+    if (onReadback) onReadback(home, validateReport(report, { request, release }));
+    return report;
   } catch (error) {
     const code = error.stderr?.trim();
     let detail = '';
@@ -172,6 +195,7 @@ export function invoke({ request, release }, { cli, expected, core, token, initi
       }
     } catch { /* Never print raw subprocess output. */ }
     const failure = new Rejected((errorCodes.has(code) ? code : 'Could not verify registry delivery') + detail);
+    if (incomplete && onReadback) onReadback(home, incomplete);
     if (incomplete) failure.incomplete = incomplete;
     throw failure;
   } finally {

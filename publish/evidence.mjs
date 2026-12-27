@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
-import { requireFact } from '../proposal/proposal.mjs';
+import { digest, requireFact } from '../proposal/proposal.mjs';
 import { projectPublication, selectApprovals } from './dist/policy.js';
 
 // The caller has already recomputed Git and API approval facts. Never accept a
@@ -10,11 +10,12 @@ export async function confirmSelection(context, plan, id, explicitSha) {
   const { approvalSha, push, readOnly } = context;
   const releaseId = approvalSha.slice(0, 7) + '-' + plan.release.words;
   requireFact(push || readOnly || (id && explicitSha === approvalSha), 'Manual publication needs release-id and approval-sha');
-  const { selected } = await selectApprovals({
+  requireFact(!id || id === releaseId, 'Requested release does not match the verified approval');
+  const { selected } = await selectApprovals(context.tagged ? { trigger: 'tag', tag: context.groupTag } : {
     trigger: push ? 'automatic' : 'manual', releaseId: id || releaseId, approvalSha,
   }, {
     trusted: true, branch: plan.request.branch,
-    approvals: [{ approvalSha, releaseId, tag: false, complete: false }],
+    approvals: [{ approvalSha, releaseId, tag: !!context.groupTag, complete: false }],
     verify: target => plan.request.approvalSha === target.approvalSha &&
       plan.request.repository === context.repository && plan.release.producer === context.repository,
   });
@@ -48,8 +49,10 @@ export function emitEvidence({ run, path }, number, { releaseId, receipts }, out
     requiredGitHubOperationsSucceeded: true,
   }, path, '1', value => value.replaceAll(token, '***'));
   const record = JSON.parse(result.reports[path]);
-  writeFileSync(path, JSON.stringify({ ...record, receipts }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  const contents = JSON.stringify({ ...record, receipts }, null, 2) + '\n';
+  writeFileSync(path, contents, { flag: 'wx', mode: 0o600 });
   for (const [key, value] of Object.entries(result.outputs)) output(key, value);
+  output('report-sha256', digest(contents));
   output('pr-number', number);
   output('approval-sha', run.approvalSha);
   output('release-id', releaseId);

@@ -92,6 +92,24 @@ describe('Merged contract publication', () => {
     assert.throws(() => trustedEvent({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' }, event, 'main'));
   });
 
+  it('binds the live tag to the exact merged approval and its first-parent history', async () => {
+    const f = fixture();
+    const groupTag = f.result.releaseId;
+    const context = { ...f.context, tagged: true, groupTag, before: '0'.repeat(40) };
+    const ref = { ref: 'refs/tags/' + groupTag, object: { type: 'commit', sha: f.context.approvalSha } };
+    const api = (path: string) => path === 'git/ref/tags/' + groupTag ? ref : f.api(path);
+    const tagged = await approval(api, context, f.run);
+    assert.deepEqual(tagged.request, { ...f.plan.request, groupTag });
+    await assert.rejects(approval(api, { ...context, groupTag: groupTag + 'x' }, f.run), /tag differs/);
+    ref.object.type = 'tag';
+    await assert.rejects(approval(api, context, f.run), /lightweight tag/);
+    ref.object = { type: 'commit', sha };
+    await assert.rejects(approval(api, context, f.run), /lightweight tag/);
+    ref.object.sha = f.context.approvalSha;
+    f.tip.object.sha = f.plan.request.baseSha;
+    await assert.rejects(approval(api, context, f.run), /first-parent/);
+  });
+
   it('rechecks a pinned merge on a later trusted push with an unchanged release record', async () => {
     const f = fixture();
     const original = f.context.approvalSha;

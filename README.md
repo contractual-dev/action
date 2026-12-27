@@ -71,6 +71,7 @@ published root action and its legacy snapshot modes remain separate.
 | [Review](review/README.md) | Read the exact PR revisions, then run a separate feedback job with pull request write access | Two comparison verdicts, declared consumers, annotations and a versioned report |
 | [Proposal](proposal/README.md) | Plan and verify read-only. Only the writer can update the bot branch and PR | Reviewed versions, source revision, proposal tree and PR URL |
 | [Publish](publish/README.md) | Give only the publisher package write access. Replay with read access | Per-package readback, newly verified uploads and a versioned report |
+| [Finalize](finalize/README.md) | Opt in to GitHub Release or comment writes in a separate job with package read access | Confirmed GitHub downloads, release URL and feedback failures |
 
 On this path, the release approval is the signed proposal merged into the
 default branch. The publisher verifies both parents, all reviewed inputs and the
@@ -78,10 +79,11 @@ current registry bytes. Each retry evaluates each approved package independently
 Only the first publication of a specific package version can use its explicit
 creation grant.
 
-The tests for optional GitHub Release announcements, attachments, source comment
-updates and wider approval selection use supplied observations. The current
-GitHub Packages adapter does not perform those operations. It publishes one
-verified group from a default branch push or a targeted retry.
+Publish handles one group per run. An explicit existing approval tag can
+select a group alongside default-branch pushes and targeted manual retries.
+The optional finalizer rechecks the approval and registry bytes before updating
+GitHub. Its release and comment effects are tested with a simulated API.
+Selecting all pending approvals remains a policy test with supplied history.
 
 ## Modes
 

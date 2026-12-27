@@ -73,7 +73,8 @@ function refresh(body: string, key: string, content: string): string {
 async function notify(input: PublicationHandoff, notices: Map<number, string[]>, result: Finalization) {
   if (!input.features.comments || !input.updateComment) return;
   for (const [number, lines] of notices) {
-    const comment = input.comments?.find(c => c.number === number && c.accessible && c.body.startsWith('<!-- contractual-bot -->'));
+    const comment = input.comments?.find(c => c.number === number && c.accessible &&
+      (c.body.startsWith('<!-- contractual-bot -->') || c.body.startsWith('<!-- contractual:revision-review:v1 -->')));
     if (!comment) continue;
     const body = refresh(comment.body, input.run.releaseId, lines.join('\n'));
     if (body === comment.body) continue;

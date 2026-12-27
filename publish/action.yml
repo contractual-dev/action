@@ -19,6 +19,9 @@ inputs:
   release-id:
     description: Release ID paired with approval-sha for a manual publication retry
     required: false
+  group-tag:
+    description: Optional approved release ID for an existing lightweight group tag, also required for tag pushes
+    required: false
   verify-only:
     description: Require read-only verification of a pinned approved package without any upload attempts
     required: false
@@ -33,6 +36,8 @@ outputs:
     description: Full verified approval SHA
   report-version:
     description: Publication report schema version
+  report-sha256:
+    description: Digest of this job's exact evidence, for the trusted finalization job
   report-path:
     description: Runner-local JSON evidence file
   publish-status:

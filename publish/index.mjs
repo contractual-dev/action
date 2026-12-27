@@ -10,7 +10,7 @@ const summary = line => appendFileSync(env.GITHUB_STEP_SUMMARY, line + '\n');
 
 async function main() {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
-  const context = trustedEvent(env, event, input('approval-sha'), input('verify-only') || 'false');
+  const context = trustedEvent(env, event, input('approval-sha'), input('verify-only') || 'false', input('group-tag'));
   const token = input('github-token');
   requireFact(token, 'Supply a scoped workflow token');
   const api = async path => {

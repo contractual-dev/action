@@ -30,5 +30,5 @@ export default defineConfig([
   { ...shared, entry: { index: 'src/main.ts' }, outDir: 'dist' },
   { ...shared, entry: { index: 'src/setup.ts' }, outDir: 'setup/dist' },
   // The Node 24 subaction runs without a checkout of dependencies.
-  { ...shared, entry: { policy: 'src/modes/publication-policy.ts' }, outDir: 'publish/dist', sourcemap: false },
+  { ...shared, entry: { policy: 'src/modes/publication-policy.ts', finalization: 'src/modes/publication-finalization.ts' }, outDir: 'publish/dist', sourcemap: false },
 ]);

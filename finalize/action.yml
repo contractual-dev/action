@@ -1,0 +1,61 @@
+name: Finalize approved contracts on GitHub
+description: Independently recheck the signed approval and package readback before optional GitHub effects
+inputs:
+  release:
+    description: Create or refresh a GitHub Release for the approved existing group tag
+    required: false
+    default: 'false'
+  attachments:
+    description: Upload exact GitHub Packages archive bytes to that release
+    required: false
+    default: 'false'
+  comments:
+    description: Update accessible original Contractual check comments for verified packages
+    required: false
+    default: 'false'
+  same-audience:
+    description: Confirm that repository readers may receive all selected package information and enabled downloads
+    required: false
+    default: 'false'
+  group-tag:
+    description: Existing approved lightweight tag, required for tagged releases
+    required: false
+  approval-sha:
+    description: Full approved merge commit from the trusted registry job
+    required: true
+  release-id:
+    description: Exact release ID from the trusted registry job
+    required: true
+  report:
+    description: Absolute path to the transferred registry JSON under runner.temp outside the checkout
+    required: true
+  report-sha256:
+    description: SHA-256 from the trusted registry job output, independent of the transferred file
+    required: true
+  cli:
+    description: Absolute path to the trusted native CLI under runner.temp
+    required: true
+  cli-sha256:
+    description: Expected CLI digest from the trusted build job
+    required: true
+  core-sha:
+    description: Full commit SHA of that build
+    required: true
+  github-token:
+    description: GitHub API authorization for enabled GitHub operations
+    required: true
+  packages-token:
+    description: Token authorized for read-only verification of these GitHub Packages
+    required: true
+outputs:
+  status:
+    description: skipped, complete, or feedback-incomplete
+  feedback:
+    description: JSON list of failed source PR comment operations, separate from package delivery
+  release-url:
+    description: Confirmed GitHub Release URL when enabled
+  attachments-verified:
+    description: Number of assets verified in this job
+runs:
+  using: node24
+  main: index.mjs
