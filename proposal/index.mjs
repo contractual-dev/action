@@ -63,6 +63,7 @@ async function main() {
     'Use a trusted CLI outside the working tree');
   const cliDigest = digest(readFileSync(file));
   requireFact(cliDigest === input('cli-sha256'), 'CLI digest mismatch');
+  context.needsPR = commit => git(['rev-list', '--parents', '-1', commit]).split(' ').length > 2;
   const associations = await landed(api, context, scheduledCommits(baseSha));
   const request = { protocolVersion: 1, repository, baseSha, associations };
   let plan;

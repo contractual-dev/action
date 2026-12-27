@@ -44,13 +44,25 @@ export function scheduledCommits(base, run = git) {
   return [...commits].sort();
 }
 
-export async function landed(api, { repository, target }, commits) {
+const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+
+export async function landed(api, { repository, target, needsPR }, commits, pause = wait) {
   const facts = [];
   for (const mergeSha of commits) {
-    const pulls = await api('commits/' + mergeSha + '/pulls?per_page=100');
-    requireFact(Array.isArray(pulls) && pulls.length < 100, 'Incomplete PR association list');
-    const matched = pulls.filter(p => p.merge_commit_sha === mergeSha && p.merged_at);
-    requireFact(matched.length <= 1, 'Multiple PRs claim one source');
+    // The association index can lag behind a push. Never interpret an
+    // unindexed merge as a direct commit and silently drop the attribution.
+    const required = needsPR(mergeSha);
+    let matched;
+    for (const delay of [0, 1000, 3000, 7000, 15000]) {
+      if (delay) await pause(delay);
+      const pulls = await api('commits/' + mergeSha + '/pulls?per_page=100');
+      requireFact(Array.isArray(pulls) && pulls.length < 100, 'Incomplete PR association list');
+      matched = pulls.filter(p => p.merge_commit_sha === mergeSha && p.merged_at);
+      requireFact(matched.length <= 1, 'Multiple PRs claim one source');
+      if (matched.length || !required) break;
+    }
+    requireFact(!required || matched.length === 1,
+      'Merge ' + mergeSha + ' has no confirmed source PR. Retry after GitHub indexes the merge.');
     if (!matched.length) continue; // Direct commits have no invented association.
     const number = matched[0].number;
     requireFact(Number.isSafeInteger(number) && number > 0, 'Invalid source number');
@@ -182,11 +194,11 @@ async function owned(api, tip, context) {
   const c = await api('commits/' + tip);
   const base = c.parents?.[0]?.sha;
   const tree = c.commit?.tree?.sha;
-  const bodyHash = c.commit?.message?.split('Contractual-Body: ')[1];
+  const bodyHash = c.commit?.message?.trimEnd().split('Contractual-Body: ')[1];
   requireFact(c.sha === tip && sha.test(base) && sha.test(tree) &&
     c.author?.login === 'github-actions[bot]' && c.committer?.login === 'github-actions[bot]' &&
     c.commit.verification?.verified === true && /^[0-9a-f]{64}$/.test(bodyHash) &&
-    c.commit.message === signedMessage(base, tree, bodyHash) && [1, 2].includes(c.parents.length),
+    c.commit.message.trimEnd() === signedMessage(base, tree, bodyHash) && [1, 2].includes(c.parents.length),
     'Proposal branch contains manual or unverified edits. Inspect before retrying.');
   requireFact(context.isAncestor(base), 'Proposal source is no longer on the default branch');
   return { base, tree, bodyHash, previous: c.parents[1]?.sha };
@@ -231,6 +243,8 @@ export async function apply(api, context, plan, files, tree) {
     const pr = await api('pulls/' + context.number);
     requireFact(files.length && tip === context.headSha && sameProposal(pr, context) &&
       previous?.base === baseSha && previous.tree === tree, 'Proposal differs from the current plan');
+    requireFact(pr.title === title && digest(canonical(pr.body)) === previous.bodyHash &&
+      previous.bodyHash === digest(render(plan)), 'Proposal description differs from the signed plan');
     await guard(api, context, tip);
     return { number: pr.number, tip, changed: false };
   }
