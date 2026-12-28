@@ -23,6 +23,8 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+env:
+  WORKSPACE_CLI_SHA: fd7707355447e9a72ac2ae27a957f578d81088a6
 jobs:
   release:
     if: github.ref == 'refs/heads/next'
@@ -61,7 +63,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: contractual-dev/contractual
-          ref: 73d5d018057ce14943629d7f5f9b206a27ed0327
+          ref: ${{ env.WORKSPACE_CLI_SHA }}
           path: native-source
           persist-credentials: false
       - name: Build the native CLI outside the test tree
@@ -71,7 +73,7 @@ jobs:
           set -euo pipefail
           mv native-source "$RUNNER_TEMP/native-source"
           cd "$RUNNER_TEMP/native-source"
-          test "$(git rev-parse HEAD)" = 73d5d018057ce14943629d7f5f9b206a27ed0327
+          test "$(git rev-parse HEAD)" = "$WORKSPACE_CLI_SHA"
           test "$(go env GOVERSION)" = "$GOTOOLCHAIN"
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
           digest=$(sha256sum "$RUNNER_TEMP/contractual" | cut -d ' ' -f1)

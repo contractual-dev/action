@@ -10,6 +10,8 @@ permissions:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+env:
+  WORKSPACE_CLI_SHA: fd7707355447e9a72ac2ae27a957f578d81088a6
 jobs:
   verify:
     name: Verify (Node ${{ matrix.node }})
@@ -19,11 +21,11 @@ jobs:
       matrix:
         node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10.26.2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -34,7 +36,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: contractual-dev/contractual
-          ref: 73d5d018057ce14943629d7f5f9b206a27ed0327
+          ref: ${{ env.WORKSPACE_CLI_SHA }}
           path: native-source
           persist-credentials: false
       - name: Build the native CLI outside the test tree
@@ -44,7 +46,7 @@ jobs:
           set -euo pipefail
           mv native-source "$RUNNER_TEMP/native-source"
           cd "$RUNNER_TEMP/native-source"
-          test "$(git rev-parse HEAD)" = 73d5d018057ce14943629d7f5f9b206a27ed0327
+          test "$(git rev-parse HEAD)" = "$WORKSPACE_CLI_SHA"
           test "$(go env GOVERSION)" = "$GOTOOLCHAIN"
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
           digest=$(sha256sum "$RUNNER_TEMP/contractual" | cut -d ' ' -f1)
@@ -66,7 +68,7 @@ jobs:
     name: Setup with an exact published override
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./setup
         id: setup
         with:
@@ -102,7 +104,7 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-smoke

@@ -31,6 +31,10 @@ runs:
           [[ "$CORE_SHA" =~ ^[a-f0-9]{40}$ ]]
           source=$(git ls-remote --exit-code https://github.com/contractual-dev/contractual.git "refs/tags/v$INSTALLED_VERSION^{}" | cut -f1)
           test "$source" = "$CORE_SHA"
+          if [[ "$CORE_SHA" != "$WORKSPACE_CLI_SHA" ]]; then
+            echo "::error::Setup installed CLI commit $CORE_SHA but acceptance used $WORKSPACE_CLI_SHA. Check the signed release and update the source pin."
+            exit 1
+          fi
           cli="$INSTALLED_PATH"
           digest="$CLI_SHA256"
         fi
