@@ -1,0 +1,100 @@
+name: Verify the native workspace lifecycle
+description: Exercise a pinned build or the actual no-override Setup installation in a disposable Git workspace.
+inputs:
+  source-build:
+    description: Use the binary built from the pinned source in this job.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install the exact default through Setup
+      if: inputs.source-build != 'true'
+      id: setup
+      uses: ./setup
+    - name: Verify the binary selected for this run
+      shell: bash
+      id: selected
+      env:
+        SOURCE_BUILD: ${{ inputs.source-build }}
+        INSTALLED_VERSION: ${{ steps.setup.outputs.version }}
+        INSTALLED_PATH: ${{ steps.setup.outputs.path }}
+        CORE_SHA: ${{ steps.setup.outputs.core-sha }}
+        CLI_SHA256: ${{ steps.setup.outputs.cli-sha256 }}
+      run: |
+        set -euo pipefail
+        if [[ "$SOURCE_BUILD" == true ]]; then
+          cli="$RUNNER_TEMP/contractual"
+          digest="$CONTRACTUAL_TEST_NATIVE_SHA256"
+        else
+          test "$INSTALLED_VERSION" = 0.3.0-beta.0
+          test "$(command -v contractual)" = "$INSTALLED_PATH"
+          [[ "$CORE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          source=$(git ls-remote --exit-code https://github.com/contractual-dev/contractual.git "refs/tags/v$INSTALLED_VERSION^{}" | cut -f1)
+          test "$source" = "$CORE_SHA"
+          cli="$INSTALLED_PATH"
+          digest="$CLI_SHA256"
+        fi
+        [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+        test "$(sha256sum "$cli" | cut -d ' ' -f1)" = "$digest"
+        if [[ "$SOURCE_BUILD" != true ]]; then
+          test "$("$cli" --version)" = "$INSTALLED_VERSION"
+        fi
+        echo "cli=$cli" >> "$GITHUB_OUTPUT"
+    - name: Register both formats, approve the baseline and reject a breaking change
+      shell: bash
+      env:
+        CLI: ${{ steps.selected.outputs.cli }}
+        GIT_ALLOW_PROTOCOL: ''
+      run: |
+        set -euo pipefail
+        cd "$(mktemp -d "$RUNNER_TEMP/workspace.XXXXXXXX")"
+        git init -q -b main
+        git config user.name Fixture
+        git config user.email fixture@example.invalid
+        git remote add origin https://github.com/acme/demo.git
+        save_revision() {
+          git add -A
+          git commit -qm "$1"
+          git update-ref refs/remotes/origin/main HEAD
+        }
+        mkdir -p schemas services
+        orders=schemas/order.schema.json
+        payments=services/openapi.json
+        printf '%s\n' '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}' > "$orders"
+        printf '%s\n' '{"openapi":"3.1.0","info":{"title":"Payments","version":"2.4.0"},"paths":{}}' > "$payments"
+        save_revision 'Existing documents'
+        git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
+        "$CLI" project init --dry-run --format json | jq -e '
+          .success and .applied == false and [.candidates[].path] == ["schemas/order.schema.json","services/openapi.json"]'
+        test -z "$(git status --porcelain)"
+        test ! -e .contractual
+        "$CLI" project init --path "$orders" --name orders --initial-version 1.0.0 --yes
+        "$CLI" contract add --path "$payments" --name payments --initial-version 2.4.0 --yes
+        git diff --exit-code -- "$orders" "$payments"
+        "$CLI" contract list --format json | jq -e '
+          .success and [.contracts[].source] == ["schemas/order.schema.json","services/openapi.json"]'
+        "$CLI" contract lint orders --format json | jq -e '.success'
+        save_revision 'Register originals'
+        "$CLI" changeset apply --yes --format json | jq -e '
+          .success and [.contracts[].requestedBump] == ["initial","initial"] and
+          [.contracts[].version] == ["1.0.0","2.4.0"]'
+        save_revision 'Approve both versions'
+        approval=$(git rev-parse HEAD)
+        "$CLI" contract context payments --commit "$approval" --format json | jq -e --arg sha "$approval" '
+          .success and .commit == $sha and .contract.entrypoint == "services/openapi.json"'
+        "$CLI" contract diff orders --format json | jq -e '.success and .suggestedBump == "none"'
+
+        printf '%s\n' '{"type":"object","properties":{"id":{"type":"number"}},"required":["id"]}' > "$orders"
+        rc=0
+        "$CLI" contract breaking orders --format json > "$RUNNER_TEMP/breaking.json" || rc=$?
+        test "$rc" = 1
+        jq -e '.success == false and .status == "compared" and .compatible == false and .suggestedBump == "major"' "$RUNNER_TEMP/breaking.json"
+        "$CLI" changeset add --contract orders --bump major --message 'Require a numeric order ID.'
+        "$CLI" changeset apply --yes --format json | jq -e '
+          .success and [.contracts[] | [.name,.version]] == [["orders","2.0.0"]]'
+        save_revision 'Approve Orders 2.0.0'
+        "$CLI" contract list --format json | jq -e '
+          .success and [.contracts[].version] == ["2.0.0","2.4.0"]'
+        "$CLI" contract diff orders --format json | jq -e '.success and .suggestedBump == "none"'
+        test -z "$(git status --porcelain)"
