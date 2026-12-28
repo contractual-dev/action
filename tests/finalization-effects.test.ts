@@ -15,11 +15,20 @@ const repository = 'org/contracts';
 const approvalSha = 'c'.repeat(40);
 const words = 'quiet-blue-sky';
 const releaseId = 'ccccccc-' + words;
+const releaseName = 'Orders 1.0.1 and Payments 1.0.0';
+const download = 'https://github.com/' + repository + '/releases/download/' + releaseId + '/';
 const run = { mode: 'publish', repository, runId: 43, attempt: 1, approvalSha, releaseId, sourceSha: approvalSha };
 const request = { repository, approvalSha, groupTag: releaseId, readOnly: true, branch: 'main' };
-const members = ['payments', 'orders'].map((name, i) => ({
-  name, version: '1.0.' + i, digest: digest(name), npm: { name: '@org/' + name },
-  sources: [{ number: i + 5, mergeSha: 'a'.repeat(40) }],
+// Approval order deliberately differs from the display order.
+const members = [
+  { name: 'payments', type: 'openapi', prior: '0.9.0', version: '1.0.0', bump: 'major',
+    summary: 'Require a payment reference', number: 5, mergeSha: 'a'.repeat(40) },
+  { name: 'orders', type: 'json-schema', prior: '1.0.0', version: '1.0.1', bump: 'patch',
+    summary: 'Clarify order status values', number: 6, mergeSha: 'b'.repeat(40) },
+].map(({ name, type, prior, version, bump, summary, number, mergeSha }) => ({
+  name, type, prior, version, digest: digest(name), npm: { name: '@org/' + name },
+  changesets: [{ mergeSha, bump, summary, path: '.contractual/changesets/' + name + '.md' }],
+  sources: [{ number, mergeSha }],
 }));
 const plan = { number: 18, request, release: { words, producer: repository, contracts: members } };
 const enabled = { comments: true, attachments: true, release: true };
@@ -28,7 +37,12 @@ const bot = { id: 41898282, login: 'github-actions[bot]', type: 'Bot' };
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-function evidence(partial = true) {
+function links(notes: string) {
+  return Array.from(notes.matchAll(/\]\(<?(https:\/\/[^)>]+)>?\)/g), match => match[1]);
+}
+
+function evidence(partial = true, attempt = 1) {
+  const context = { ...run, attempt };
   const temp = mkdtempSync(join(tmpdir(), 'finalize-'));
   dirs.push(temp);
   const workspace = join(temp, 'checkout');
@@ -37,14 +51,14 @@ function evidence(partial = true) {
   const receipts = members.map((m, i) => {
     const verified = !(i && partial);
     return { contract: m.name, package: m.npm.name, version: m.version, digest: m.digest,
-      attempted: true, verified, uploaded: verified, status: verified ? 'verified' : 'unresolved',
+      attempted: attempt === 1, verified, uploaded: attempt === 1 && verified, status: verified ? 'verified' : 'unresolved',
       ...(verified && { archiveSha256: digest(bytes(m.name)) }) };
   });
   const outputs: Record<string, string> = {};
-  emitEvidence({ run, path }, plan.number, { releaseId, receipts },
+  emitEvidence({ run: context, path }, plan.number, { releaseId, receipts },
     (k: string, v: string) => { outputs[k] = v; }, () => {}, 'registry-secret');
   const opts = { temp, workspace, path, expected: outputs['report-sha256'] };
-  const report = readReport(opts, run, plan);
+  const report = readReport(opts, context, plan);
   const raw = { protocolVersion: 1, approvalSha, repository, releaseId,
     receipts: receipts.map(r => ({ ...r, attempted: false, uploaded: false })) };
   const cli = join(temp, 'trusted-fixture');
@@ -65,14 +79,14 @@ function evidence(partial = true) {
   const cliOptions = { ...opts, cli, token: 'registry-secret', expected: digest(source), core: approvalSha };
   const archives = recheck(plan, report, enabled, cliOptions);
   assert.equal(archives.length, partial ? 1 : 2);
-  return { opts, report, archives, cliOptions, raw };
+  return { context, opts, report, archives, cliOptions, raw };
 }
 
 function simulated() {
   const writes: string[] = [];
   const assets: { id: number; name: string; digest: string; size: number; state: string }[] = [];
   const comment = { id: 55, user: bot, body: marker + '\nOriginal check' };
-  const state = { sha: approvalSha, release: null as any, denied: false, lost: '', editAt: 0, reads: 0 };
+  const state = { sha: approvalSha, release: null as any, denied: false, lost: '', editAt: 0, renameAt: 0, reads: 0 };
   const transport = async (url: string, init: RequestInit) => {
     assert.equal(init.redirect, 'error');
     assert.equal((init.headers as Record<string, string>).Authorization, 'Bearer api-secret');
@@ -86,12 +100,14 @@ function simulated() {
     });
     if (path === 'releases/tags/' + releaseId) {
       if (++state.reads === state.editAt) state.release.body += '\nConcurrent edit';
+      if (state.reads === state.renameAt) state.release.name = 'Concurrent rename';
       return state.release ? Response.json(state.release) : Response.json({}, { status: 404 });
     }
     if (path === 'releases') {
       assert.equal(body.make_latest, 'false');
       assert.equal(body.tag_name, releaseId);
       assert.equal(body.target_commitish, approvalSha);
+      assert.ok(!body.generate_release_notes);
       assert.doesNotMatch(body.body, /\.tgz/);
       state.release = { ...body, id: 37, immutable: false, author: bot,
         html_url: 'https://github.com/' + repository + '/releases/tag/' + releaseId };
@@ -107,8 +123,14 @@ function simulated() {
       return Response.json(assets.at(-1));
     }
     if (path === 'releases/37') {
-      assert.deepEqual(Object.keys(body), ['body']);
-      state.release.body = body.body;
+      assert.equal(init.method, 'PATCH');
+      assert.ok(Object.keys(body).every(key => key === 'body' || key === 'name'));
+      if ('name' in body) {
+        assert.ok(!state.release.name);
+        assert.equal(body.name, releaseName);
+      }
+      Object.assign(state.release, body);
+      if (state.lost === 'update') throw Error('lost response');
       return Response.json(state.release);
     }
     if (path === 'issues/5/comments') return Response.json([comment]);
@@ -121,8 +143,8 @@ function simulated() {
     assert.fail('Unexpected API operation ' + path);
   };
   const api = github(repository, 'api-secret', transport);
-  return { writes, assets, state, comment, apply: ({ report, archives }: ReturnType<typeof evidence>) =>
-    applyEffects(api, plan, run, report, archives, enabled) };
+  return { writes, assets, state, comment, apply: ({ context, report, archives }: ReturnType<typeof evidence>) =>
+    applyEffects(api, plan, context, report, archives, enabled) };
 }
 
 describe('GitHub Release opt-in and evidence binding', () => {
@@ -170,30 +192,87 @@ describe('GitHub Release opt-in and evidence binding', () => {
     const partial = evidence();
     await apply(partial);
     assert.equal(assets.length, 1);
-    assert.match(state.release.body, /orders@1.0.1.*unresolved.*unavailable/);
-    assert.match(state.release.body, /payments@1.0.0.*verified.*\.tgz/);
+    assert.equal(state.release.name, releaseName);
+    const notes = state.release.body;
+    assert.deepEqual(notes.match(/^## .+$/gm), ['## Orders', '## Payments']);
+    assert.ok(notes.includes('**1.0.0 → 1.0.1** · Patch · JSON Schema'));
+    assert.ok(notes.includes('**0.9.0 → 1.0.0** · Major · OpenAPI'));
+    assert.deepEqual(notes.match(/^- .+$/gm), [
+      '- Clarify order status values [#6](https://github.com/org/contracts/pull/6)',
+      '- Require a payment reference [#5](https://github.com/org/contracts/pull/5)',
+    ]);
+    assert.ok(notes.includes('[Version Contracts #18](https://github.com/org/contracts/pull/18)'));
+    assert.match(notes, /Registry unresolved.*Download unavailable/);
+    assert.doesNotMatch(notes, /npm install @org\/orders|org-orders-1\.0\.1\.tgz/);
+    assert.match(notes, /npm install @org\/payments@1\.0\.0/);
+    assert.ok(links(notes).includes(download + 'org-payments-1.0.0.tgz'));
     assert.match(comment.body, /Original check[\s\S]*payments@1.0.0.*Version PR.*Release/);
     assert.doesNotMatch(comment.body, /orders/);
     const count = writes.length;
     await apply(partial);
     assert.equal(writes.length, count);
-    Object.assign(state.release, { title: 'Human title', make_latest: 'true', body: 'Human notes\n' + state.release.body });
+    Object.assign(state.release, { name: 'Human title', make_latest: 'true', body: 'Human notes\n' + notes });
     await apply(evidence(false));
     assert.equal(assets.length, 2);
-    assert.equal(state.release.title, 'Human title');
+    assert.equal(state.release.name, 'Human title');
     assert.equal(state.release.make_latest, 'true');
-    assert.match(state.release.body, /^Human notes[\s\S]+orders@1.0.1.*verified.*\.tgz/);
+    assert.match(state.release.body, /^Human notes[\s\S]+npm install @org\/orders@1\.0\.1/);
+    assert.deepEqual(links(state.release.body).filter(url => url.startsWith(download)),
+      [download + 'org-orders-1.0.1.tgz', download + 'org-payments-1.0.0.tgz']);
+    assert.equal(state.release.body.match(/Registry verified/g)?.length, 2);
+    assert.doesNotMatch(state.release.body, /unresolved|unavailable/);
     assert.equal(writes.filter(path => path === 'POST releases').length, 1);
     assert.equal(writes.filter(path => path === 'PATCH issues/comments/55').length, 1);
+  });
+  it('upgrades an untitled legacy release in place and recovers a lost PATCH without repeating it', async () => {
+    const { state, assets, apply, writes } = simulated();
+    await apply(evidence(false));
+    const originalAssets = structuredClone(assets);
+    const expected = 'Operator notes\n\n' + state.release.body + '\n\nRunbook';
+    Object.assign(state.release, { name: null, make_latest: 'true', body: [
+      'Operator notes', '', '<!-- contractual:downloads -->',
+      '- `@org/payments@1.0.0` · Registry verified · Download `org-payments-1.0.0.tgz`',
+      '- `@org/orders@1.0.1` · Registry verified · Download `org-orders-1.0.1.tgz`',
+      '<!-- /contractual:downloads -->', '', 'Runbook',
+    ].join('\n') });
+    writes.length = 0;
+    state.lost = 'update';
+    await assert.rejects(apply(evidence(false, 2)), /lost response/);
+    assert.deepEqual(writes, ['PATCH releases/37']);
+    state.lost = '';
+    const replay = await apply(evidence(false, 3));
+    assert.deepEqual(replay.verifiedUploads, []);
+    assert.equal(replay.release.available, 2);
+    assert.equal(state.release.id, 37);
+    assert.equal(state.release.name, releaseName);
+    assert.equal(state.release.body, expected);
+    assert.equal(state.release.tag_name, releaseId);
+    assert.equal(state.release.make_latest, 'true');
+    assert.deepEqual(assets, originalAssets);
+    assert.deepEqual(writes, ['PATCH releases/37']);
+  });
+  it('does not overwrite a title added between the initial read and a pending title repair', async () => {
+    const { state, apply, writes } = simulated();
+    const input = evidence(false);
+    await apply(input);
+    state.release.name = '';
+    state.renameAt = state.reads + 2;
+    writes.length = 0;
+    await assert.rejects(apply(input), /Release changed/);
+    assert.equal(state.release.name, 'Concurrent rename');
+    assert.deepEqual(writes, []);
   });
   it.each(['create', 'upload'])('rechecks after a lost %s response without duplicate writes', async lost => {
     const { state, apply, writes } = simulated();
     const input = evidence();
     state.lost = lost;
-    await assert.rejects(apply(input));
+    await assert.rejects(apply(input), /lost response/);
+    assert.equal(state.release.name, releaseName);
+    assert.match(state.release.body, /Require a payment reference/);
     assert.doesNotMatch(state.release.body, /\.tgz/);
     state.lost = '';
-    await apply(input);
+    await apply(evidence(true, 2));
+    assert.ok(state.release.body.includes(download + 'org-payments-1.0.0.tgz'));
     assert.equal(writes.filter(path => path === 'POST releases').length, 1);
     assert.equal(writes.filter(path => path === 'POST releases/37/assets').length, 1);
   });
@@ -223,10 +302,12 @@ describe('GitHub Release opt-in and evidence binding', () => {
     assert.equal(result.verifiedUploads.length, 1);
     assert.equal(result.feedback[0].number, 5);
     assert.doesNotMatch(JSON.stringify(result), /api-secret|registry-secret/);
-    state.release.immutable = true;
+    Object.assign(state.release, { immutable: true, name: null });
+    const original = structuredClone(state.release);
     const count = writes.length;
     const replay = await apply(evidence(false));
     assert.equal(replay.release.immutable, true);
+    assert.deepEqual(state.release, original);
     assert.deepEqual(writes.slice(count), ['PATCH issues/comments/55']);
   });
 });

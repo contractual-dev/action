@@ -15,6 +15,59 @@ function literal(text) {
 }
 __name(literal, "literal");
 
+// src/render/contract-release.ts
+function prose(value) {
+  return value.replace(/[\x00-\x1f\x7f]+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/@/g, "&#64;").replace(/([\\`*_~[\]|#])/g, "\\$1");
+}
+__name(prose, "prose");
+function capitalize(word) {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+__name(capitalize, "capitalize");
+function displayName(contract) {
+  return contract.split(/[-_.]+/).map((word) => word.toLowerCase() === "api" ? "API" : capitalize(word)).join(" ");
+}
+__name(displayName, "displayName");
+function compare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+__name(compare, "compare");
+function title(entries) {
+  const labels = entries.map((e) => displayName(e.contract).replace(/ API$/, ""));
+  const distinct = new Set(labels).size === labels.length;
+  const names = entries.map(({ contract, pkg }, i) => (distinct ? labels[i] : contract) + " " + pkg.version);
+  const name = names.length === 1 ? names[0] : names.length === 2 ? names.join(" and ") : names.slice(0, -1).join(", ") + ", and " + names.at(-1);
+  return name.length <= 120 ? name : entries.length + (entries.length === 1 ? " contract" : " contracts") + " updated";
+}
+__name(title, "title");
+function section(entry, root) {
+  const { pkg, contract, verified, download, sources } = entry;
+  const changes = [...pkg.changesets ?? []].sort((a, b) => compare(a.path, b.path));
+  const bump = ["major", "minor", "patch"].find((level) => changes.some((c) => c.bump === level));
+  const kind = pkg.type === "openapi" ? "OpenAPI" : pkg.type === "json-schema" ? "JSON Schema" : void 0;
+  const version = pkg.prior ? pkg.prior + " \u2192 " + pkg.version : pkg.version;
+  const detail = [`**${version}**`, bump && capitalize(bump), kind].filter(Boolean).join(" \xB7 ");
+  const bullets = changes.map((change) => {
+    const numbers = sources.filter((s) => validSha(s.landedSha) && s.landedSha === change.mergeSha).map((s) => s.number).filter((n) => Number.isSafeInteger(n) && n > 0);
+    const links = [...new Set(numbers)].sort((a, b) => a - b).map((n) => ` [#${n}](${root}/pull/${n})`);
+    return "- " + prose(change.summary) + links.join("");
+  });
+  const spec = pkg.name + "@" + pkg.version;
+  const delivery = verified ? literal("npm install " + spec) + " \xB7 Registry verified" : literal(spec) + " \xB7 Registry unresolved";
+  return ["## " + displayName(contract), detail, bullets.join("\n"), delivery + " \xB7 " + download].filter(Boolean).join("\n\n");
+}
+__name(section, "section");
+function renderRelease(entries, repository, versionPR) {
+  const ordered = [...entries].sort((a, b) => compare(a.contract, b.contract));
+  const root = "https://github.com/" + repository;
+  const sections = ordered.map((entry) => section(entry, root));
+  const prefix = root + "/pull/";
+  const number = versionPR?.startsWith(prefix) && versionPR.slice(prefix.length);
+  if (number && /^[1-9]\d*$/.test(number)) sections.push(`Approved in [Version Contracts #${number}](${versionPR}).`);
+  return { name: title(ordered), notes: sections.join("\n\n") };
+}
+__name(renderRelease, "renderRelease");
+
 // src/modes/publication-types.ts
 function validIdentity({ releaseId, approvalSha }) {
   return validSha(approvalSha) && typeof releaseId === "string" && releaseId.length <= 248 && releaseId.startsWith(approvalSha.slice(0, 7) + "-") && /^[0-9a-f]{7}-[a-z]+-[a-z]+-[a-z]+$/.test(releaseId);
@@ -91,7 +144,7 @@ async function finalizePublication(input) {
     result.errors.push("Cannot verify the publication handoff for this run and approval.");
     return result;
   }
-  const notes = [];
+  const entries = [];
   const notices = /* @__PURE__ */ new Map();
   for (const pkg of input.approvedPackages) {
     const { name, version } = pkg;
@@ -112,11 +165,12 @@ async function finalizePublication(input) {
       let download = "Download unavailable";
       if (file && !release?.immutable) {
         result.attachments.push({ name: file.name, bytes: file.bytes });
-        download = "Download " + literal(file.name);
+        const url = `https://github.com/${run.repository}/releases/download/${run.releaseId}/${encodeURIComponent(file.name)}`;
+        download = `[Download .tgz](${url})`;
       } else if (verified && alternative?.verified && alternative.audience === "same" && (alternative.package ? matches(pkg, alternative.package) : alternative.url.endsWith("/" + name + "/" + version))) {
         download += link("Registry", alternative.url);
       }
-      notes.push("- " + member + " \xB7 Registry " + (verified ? "verified" : "unresolved") + " \xB7 " + download);
+      entries.push({ pkg, contract, verified, download, sources: input.sources?.[contract] ?? [] });
     }
     if (!verified || !features.comments) continue;
     const sources = input.sources?.[contract] ?? [];
@@ -128,11 +182,13 @@ async function finalizePublication(input) {
       notices.set(number, lines);
     }
   }
-  if (features.release && notes.length) {
-    result.notes = notes.join("\n");
+  if (features.release && entries.length) {
+    const { name, notes } = renderRelease(entries, run.repository, links?.versionPR);
+    result.notes = notes;
     if (!release) {
       result.creates.push({
         tag_name: run.releaseId,
+        name,
         draft: false,
         make_latest: "false",
         body: refresh("", "downloads", result.notes)
@@ -141,7 +197,9 @@ async function finalizePublication(input) {
       const missing = /^([\w.-]+) download missing$/i.exec(release.body);
       const resolved = missing && result.attachments.some((a) => a.name.toLowerCase().split("-").includes(missing[1].toLowerCase()));
       const body = refresh(resolved ? "" : release.body, "downloads", result.notes);
-      if (body !== release.body) result.updates.push({ id: release.id, url: release.url, body });
+      if (!release.title || body !== release.body) {
+        result.updates.push({ id: release.id, url: release.url, body, ...!release.title && { name } });
+      }
     }
   }
   await notify(input, notices, result);

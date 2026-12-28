@@ -1,5 +1,6 @@
 import { validSha } from '../github/approvals.js';
 import { literal } from '../render/pr-evidence.js';
+import { renderRelease, type ApprovedPackage, type ReleaseEntry } from '../render/contract-release.js';
 import type { SourcePR } from '../runtime/contractual.js';
 import { validRun, type Identity, type PackageRef, type PublicationEvidence, type PublicationRun } from './publication-types.js';
 
@@ -15,7 +16,7 @@ export interface PublicationHandoff {
   run: PublicationRun;
   report?: PublicationEvidence;
   archives: Archive[];
-  approvedPackages: (PackageRef & { contract?: string; disclose?: boolean })[];
+  approvedPackages: ApprovedPackage[];
   gitOnly: string[];
   verifyApproval: (target: Identity) => MaybeAsync<boolean>;
   verifyArchive: (archive: Archive) => MaybeAsync<boolean>;
@@ -32,8 +33,8 @@ export interface Finalization {
   jobs: { registry: Job; finalization: Job };
   attachments: { name: string; bytes: Buffer }[];
   verifiedUploads: PackageRef[];
-  creates: { tag_name: string; draft: false; make_latest: 'false'; body: string }[];
-  updates: { id: number; url: string; body: string }[];
+  creates: { tag_name: string; name: string; draft: false; make_latest: 'false'; body: string }[];
+  updates: { id: number; url: string; name?: string; body: string }[];
   notes: string;
   feedback: Feedback[];
   errors: string[];
@@ -106,7 +107,7 @@ export async function finalizePublication(input: PublicationHandoff): Promise<Fi
     return result;
   }
 
-  const notes: string[] = [];
+  const entries: ReleaseEntry[] = [];
   const notices = new Map<number, string[]>();
   for (const pkg of input.approvedPackages) {
     const { name, version } = pkg;
@@ -130,12 +131,13 @@ export async function finalizePublication(input: PublicationHandoff): Promise<Fi
       let download = 'Download unavailable';
       if (file && !release?.immutable) {
         result.attachments.push({ name: file.name, bytes: file.bytes });
-        download = 'Download ' + literal(file.name);
+        const url = `https://github.com/${run.repository}/releases/download/${run.releaseId}/${encodeURIComponent(file.name)}`;
+        download = `[Download .tgz](${url})`;
       } else if (verified && alternative?.verified && alternative.audience === 'same' &&
           (alternative.package ? matches(pkg, alternative.package) : alternative.url.endsWith('/' + name + '/' + version))) {
         download += link('Registry', alternative.url);
       }
-      notes.push('- ' + member + ' · Registry ' + (verified ? 'verified' : 'unresolved') + ' · ' + download);
+      entries.push({ pkg, contract, verified, download, sources: input.sources?.[contract] ?? [] });
     }
     if (!verified || !features.comments) continue;
     const sources = input.sources?.[contract] ?? [];
@@ -149,17 +151,21 @@ export async function finalizePublication(input: PublicationHandoff): Promise<Fi
     }
   }
 
-  if (features.release && notes.length) {
-    result.notes = notes.join('\n');
+  if (features.release && entries.length) {
+    const { name, notes } = renderRelease(entries, run.repository, links?.versionPR);
+    result.notes = notes;
     if (!release) {
-      result.creates.push({ tag_name: run.releaseId, draft: false, make_latest: 'false',
+      result.creates.push({ tag_name: run.releaseId, name, draft: false, make_latest: 'false',
         body: refresh('', 'downloads', result.notes) });
     } else if (!release.immutable) {
       // A standalone missing-download status can predate marked status blocks.
       const missing = /^([\w.-]+) download missing$/i.exec(release.body);
       const resolved = missing && result.attachments.some(a => a.name.toLowerCase().split('-').includes(missing[1].toLowerCase()));
       const body = refresh(resolved ? '' : release.body, 'downloads', result.notes);
-      if (body !== release.body) result.updates.push({ id: release.id, url: release.url, body });
+      // Backfill older untitled releases, but leave every non-empty title alone.
+      if (!release.title || body !== release.body) {
+        result.updates.push({ id: release.id, url: release.url, body, ...(!release.title && { name }) });
+      }
     }
   }
   await notify(input, notices, result);

@@ -61,9 +61,32 @@ confirmed by both jobs may have their exact bytes attached, up to 128 MiB
 total. A partial result leaves other members unresolved. Git-only members are
 omitted. A failed registry job stays failed.
 
+## Release title and notes
+
+The existing group tag identifies the approval. The GitHub title names the
+contracts and versions, for example **Orders 1.4.2 and Payments 3.0.0**.
+Contractual sorts visible packages by contract ID and drops a trailing
+`-api` from short names. When a title would exceed 120 characters, it uses
+the contract count. The merge subject and GitHub's generated notes play no
+part in the output.
+
+Each section shows the approved version transition, highest requested
+bump, schema type and changeset summaries in file path order. A shared
+changeset appears under each contract it affects. Summaries are rendered
+as text and link to their source PR only when the recorded merge SHA
+matches. The footer links to the approved Version Contracts PR.
+
+The exact `npm install` command appears only for verified packages.
+Download links appear after GitHub confirms the matching archives. A retry
+can therefore fix delivery status without rewriting the approved changes.
+
+## Recovery
+
 Re-run both jobs together on recovery. An older attempt's report is rejected.
-The action declines Latest, never replaces a conflicting asset and edits only
-its marked notes on a mutable bot release. It leaves immutable releases alone.
+The action declines Latest on creation and never replaces a conflicting asset.
+On a mutable bot release it fills a missing title and refreshes only the
+`contractual:downloads` block. It preserves nonempty titles, surrounding
+notes and the existing Latest choice. It leaves immutable releases alone.
 It verifies the asset digest and size before announcing a download. Inspect
 ambiguous or incomplete assets before retrying. Keep the same feature inputs
 across retries. GitHub operations use a fresh state check before a write.

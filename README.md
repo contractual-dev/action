@@ -84,7 +84,11 @@ existing approval tag or a targeted manual retry can select that group.
 [Manual recovery](publish/README.md#recover-all-pending-approvals) checks each
 historical approval independently and skips completed deliveries.
 The optional finalizer rechecks one approval and its registry bytes before
-updating GitHub. Tests simulate release and comment effects.
+updating GitHub. It names the release from the approved contracts and
+versions, for example **Orders 1.4.2 and Payments 3.0.0**. The [release
+notes](finalize/README.md#release-title-and-notes) show what changed, link
+to the reviewed PRs and distinguish verified packages from unavailable
+downloads.
 
 ## Modes
 

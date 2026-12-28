@@ -12,14 +12,14 @@ async function verifiedRelease(api, run) {
   if (found === null) return;
   requireFact(positive(found.id) && found.tag_name === run.releaseId && found.draft === false &&
     found.html_url === 'https://github.com/' + run.repository + '/releases/tag/' + run.releaseId &&
-    bot(found.author) && generatedBlock(found.body, 'downloads', true),
+    bot(found.author) && (found.name == null || typeof found.name === 'string') && generatedBlock(found.body, 'downloads', true),
     'Cannot edit an unrelated or ambiguous release');
-  return { id: found.id, url: found.html_url, body: found.body, immutable: found.immutable !== false };
+  return { id: found.id, url: found.html_url, title: found.name ?? '', body: found.body, immutable: found.immutable !== false };
 }
 
 async function unchanged(api, run, previous) {
   const live = await verifiedRelease(api, run);
-  requireFact(live && !live.immutable && live.id === previous.id && live.body === previous.body,
+  requireFact(live && !live.immutable && live.id === previous.id && live.title === previous.title && live.body === previous.body,
     'Release changed during finalization');
   await verifyTag(api, run.releaseId, run.approvalSha);
 }
@@ -51,7 +51,8 @@ async function deliver(api, input) {
     await verifyTag(api, run.releaseId, run.approvalSha);
     const created = await api('releases', { method: 'POST', body: { ...creates[0], target_commitish: run.approvalSha } });
     current = await verifiedRelease(api, run);
-    requireFact(current && current.id === created.id, 'Could not confirm the new release');
+    requireFact(current && current.id === created.id && current.title === creates[0].name &&
+      current.body === creates[0].body, 'Could not confirm the new release');
   }
   if (current.immutable) return { url: current.url, immutable: true, available: 0 };
 
@@ -70,9 +71,13 @@ async function deliver(api, input) {
   }
   if (updates.length) {
     await unchanged(api, run, current);
-    await api('releases/' + current.id, { method: 'PATCH', body: { body: updates[0].body } });
+    const { name, body } = updates[0];
+    await api('releases/' + current.id, { method: 'PATCH', body: {
+      ...(name && { name }), ...(body !== current.body && { body }),
+    } });
     const after = await verifiedRelease(api, run);
-    requireFact(after && after.id === current.id && after.body === updates[0].body, 'Could not confirm refreshed release');
+    requireFact(after && after.id === current.id && after.title === (name ?? current.title) &&
+      after.body === body, 'Could not confirm refreshed release');
   }
   return { url: current.url, immutable: false, available: attachments.length };
 }
@@ -126,6 +131,7 @@ export async function applyEffects(api, plan, run, report, archives, enabled) {
     run, report, verifyApproval, verifyArchive, archives,
     approvedPackages: release.contracts.filter(c => c.npm).map(c => ({
       contract: c.name, name: c.npm.name, version: c.version,
+      prior: c.prior, type: c.type, changesets: c.changesets,
     })),
     gitOnly: release.contracts.filter(c => !c.npm).map(c => c.name),
     sources: Object.fromEntries(release.contracts.map(c => [c.name, (c.sources || []).map(s => ({

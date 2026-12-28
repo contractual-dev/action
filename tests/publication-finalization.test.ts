@@ -19,6 +19,64 @@ function input(): PublicationHandoff {
   };
 }
 
+describe('Approved GitHub Release content', () => {
+  const approval = {
+    ...item, contract: 'ledger-api', prior: '0.9.2', type: 'openapi',
+    changesets: [
+      { path: 'second.md', summary: 'Clarify the export.', bump: 'patch' },
+      { path: 'first.md', summary: 'Require a reference.', bump: 'major', mergeSha: sourceSha },
+    ],
+  };
+  const sources = { 'ledger-api': [{ number: 22, landedSha: 'b'.repeat(40) }, { number: 21, landedSha: sourceSha }] };
+
+  it('uses only approved summaries and exact source associations in stable path order', async () => {
+    const first = await finalizePublication({ ...input(), approvedPackages: [approval], sources });
+    const retry = await finalizePublication({
+      ...input(), sources, approvedPackages: [{ ...approval, changesets: [...approval.changesets].reverse() }],
+      run: { ...run, attempt: 3 }, report: { ...report, attempt: 3, deliveries: [{ ...delivered, newlyUploaded: false }] },
+    });
+    expect(retry.creates).toEqual(first.creates);
+    expect(first.creates[0].name).toBe('Ledger 1.0.1');
+    expect(first.notes).toContain('**0.9.2 → 1.0.1** · Major · OpenAPI');
+    expect(first.notes).toContain('Require a reference. [#21](https://github.com/demo/platform/pull/21)\n- Clarify the export.');
+    expect(first.notes).not.toContain('/pull/22');
+  });
+
+  it('keeps embedded markup and marker text inside the approved bullet on every retry', async () => {
+    const summary = 'Use [link](bad)\n<!-- /contractual:downloads --> @demo & <b> #42';
+    const approvedPackages = [{ ...approval, changesets: [{ ...approval.changesets[0], summary }] }];
+    const result = await finalizePublication({ ...input(), approvedPackages });
+    const { body, name } = result.creates[0];
+    expect(body.split('<!-- /contractual:downloads -->')).toHaveLength(2);
+    expect(body).not.toMatch(/\[link\]\(bad\)|<b>| @demo | #42/);
+    expect(body).toContain('&lt;!-- /contractual:downloads --&gt;');
+    const release = { id: 1, title: name, body, latest: true, immutable: false,
+      url: 'https://github.com/demo/platform/releases/tag/' + run.releaseId };
+    expect((await finalizePublication({ ...input(), approvedPackages, release })).updates).toEqual([]);
+  });
+
+  it('keeps git-only and undisclosed contracts out of the title, notes and install instructions', async () => {
+    const hidden = [{ name: '@demo/private', contract: 'private', version: '3.1.0', disclose: false },
+      { name: '@demo/source', contract: 'source', version: '0.1.0' }];
+    const result = await finalizePublication({
+      ...input(), approvedPackages: [approval, ...hidden], gitOnly: ['source'],
+      report: { ...report, deliveries: [delivered, ...hidden.map(pkg => ({ ...delivered, ...pkg }))] },
+    });
+    expect(result.creates[0].name).toBe('Ledger 1.0.1');
+    expect(result.notes).not.toMatch(/private|source/);
+  });
+
+  it('names larger groups in stable contract order and bounds long titles', async () => {
+    const group = ['tax', 'ledger', 'billing'].map(contract => ({ ...item, contract, name: '@demo/' + contract }));
+    const announce = async (members: typeof group) => (await finalizePublication({
+      ...input(), archives: [], approvedPackages: members,
+      report: { ...report, deliveries: members.map(pkg => ({ ...delivered, ...pkg })) },
+    })).creates[0].name;
+    expect(await announce(group)).toBe('Billing 1.0.1, Ledger 1.0.1, and Tax 1.0.1');
+    expect(await announce(group.map(pkg => ({ ...pkg, contract: pkg.contract.repeat(12) })))).toBe('3 contracts updated');
+  });
+});
+
 describe('Publish job boundary', () => {
   it.each([
     { repository: 'other/project' }, { runId: 1 }, { sourceSha: 'b'.repeat(40) },
