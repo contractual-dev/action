@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runSetup } from '../src/runtime/setup.js';
 
@@ -38,8 +40,10 @@ describe('setup Action', () => {
 
   it('installs an explicit exact override through the shared verified installer and exports PATH and outputs', async () => {
     setupInputs('1.2.3');
-    const executable = join('runner temp', 'contractual-native', 'bin', 'contractual');
-    mocks.installNativeCli.mockResolvedValue(executable);
+    const executable = fileURLToPath(import.meta.url);
+    const coreSha = 'ab'.repeat(20);
+    const digest = createHash('sha256').update(readFileSync(executable)).digest('hex');
+    mocks.installNativeCli.mockResolvedValue({ path: executable, coreSha });
     await runSetup();
     expect(mocks.getInput).toHaveBeenCalledWith('version', { required: true });
     expect(mocks.getInput).toHaveBeenCalledWith('github-token', { required: true });
@@ -47,7 +51,17 @@ describe('setup Action', () => {
     expect(mocks.addPath).toHaveBeenCalledWith(dirname(executable));
     expect(mocks.setOutput).toHaveBeenCalledWith('version', '1.2.3');
     expect(mocks.setOutput).toHaveBeenCalledWith('path', executable);
+    expect(mocks.setOutput).toHaveBeenCalledWith('cli-sha256', digest);
+    expect(mocks.setOutput).toHaveBeenCalledWith('core-sha', coreSha);
     expect(mocks.installNativeCli.mock.invocationCallOrder[0]).toBeLessThan(mocks.addPath.mock.invocationCallOrder[0]!);
+  });
+
+  it('does not expose a partial installation if the executable disappears before hashing', async () => {
+    setupInputs('1.2.3');
+    mocks.installNativeCli.mockResolvedValue({ path: fileURLToPath(new URL('./missing/contractual', import.meta.url)), coreSha: 'b'.repeat(40) });
+    await expect(runSetup()).rejects.toThrow(/ENOENT/);
+    expect(mocks.addPath).not.toHaveBeenCalled();
+    expect(mocks.setOutput).not.toHaveBeenCalled();
   });
 
   it('rejects a nonexact override instead of falling back to the default', async () => {

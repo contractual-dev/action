@@ -36,7 +36,24 @@ including platform selection, a signed release tag, SHA-256 and build provenance
 It adds the executable directory to PATH for subsequent steps in the job.
 
 The outputs `version` and `path` report the installed version and absolute
-executable path. GitHub-hosted Linux, macOS and Windows runners provide the
+executable path. This branch also exposes two outputs for the upcoming
+lifecycle actions. `core-sha` identifies the signed tag's source commit
+verified by the build attestation. `cli-sha256` is the digest of the installed
+executable. Pass `path`, `cli-sha256` and `core-sha` from the same setup step in the same job.
+
+For a setup step with `id: setup`, the following input mapping passes the
+verified binary to a lifecycle action. These outputs and actions are not
+available in Action `v0.2.0-beta.2`. The current default CLI
+`0.2.0-beta.0` also predates the workspace commands.
+
+```yaml
+with:
+  cli: ${{ steps.setup.outputs.path }}
+  cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+  core-sha: ${{ steps.setup.outputs.core-sha }}
+```
+
+GitHub-hosted Linux, macOS and Windows runners provide the
 required Node 24 runtime, GitHub CLI with attestation support and `tar`.
 
 See [Contractual releases](https://github.com/contractual-dev/contractual/releases)

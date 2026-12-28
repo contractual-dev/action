@@ -56,10 +56,34 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level low
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm typecheck:acceptance
+      - name: Check out the native acceptance baseline
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: contractual-dev/contractual
+          ref: 4c1dcc37f4ecb9ed5d4d298e61a9d1037a20fa72
+          path: native-source
+          persist-credentials: false
+      - name: Build the native CLI outside the test tree
+        env:
+          GOTOOLCHAIN: go1.26.12
+        run: |
+          set -euo pipefail
+          mv native-source "$RUNNER_TEMP/native-source"
+          cd "$RUNNER_TEMP/native-source"
+          test "$(git rev-parse HEAD)" = 4c1dcc37f4ecb9ed5d4d298e61a9d1037a20fa72
+          test "$(go env GOVERSION)" = "$GOTOOLCHAIN"
+          CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
+          digest=$(sha256sum "$RUNNER_TEMP/contractual" | cut -d ' ' -f1)
+          echo "CONTRACTUAL_TEST_NATIVE_SHA256=$digest" >> "$GITHUB_ENV"
+          echo "Native CLI $(git rev-parse HEAD) · SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run all Action tests including W1 through W8 with a native candidate
+        env:
+          CONTRACTUAL_TEST_NATIVE_CLI: ${{ runner.temp }}/contractual
+        run: pnpm test --reporter=verbose
       - run: pnpm build
-      - name: Verify the reviewed bundle
-        run: git diff --exit-code -- dist setup/dist
+      - name: Verify committed bundle
+        run: git diff --exit-code -- dist setup/dist publish/dist
       - name: Require published Contractual beta dependencies
         run: |
           for package_name in @contractual/cli @contractual/governance; do

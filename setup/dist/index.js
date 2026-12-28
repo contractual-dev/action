@@ -1,9 +1,9 @@
 'use strict';
 
-var path = require('path');
-var child_process = require('child_process');
 var crypto = require('crypto');
 var fs = require('fs');
+var path = require('path');
+var child_process = require('child_process');
 var os = require('os');
 
 var __create = Object.create;
@@ -22686,7 +22686,8 @@ async function installNativeCli(version, token) {
       digest,
       "--deny-self-hosted-runners"
     ], token);
-    return extractNativeCli(archivePath, asset.executable, path.join(directory, "bin"), version);
+    const path$1 = extractNativeCli(archivePath, asset.executable, path.join(directory, "bin"), version);
+    return { path: path$1, coreSha: digest };
   } catch (error) {
     fs.rmSync(directory, { recursive: true, force: true });
     throw error;
@@ -22698,10 +22699,13 @@ __name(installNativeCli, "installNativeCli");
 async function runSetup() {
   const version = core.getInput("version", { required: true });
   const token = core.getInput("github-token", { required: true });
-  const executable = await installNativeCli(version, token);
+  const { path: executable, coreSha } = await installNativeCli(version, token);
+  const cliSha256 = crypto.createHash("sha256").update(fs.readFileSync(executable)).digest("hex");
   core.addPath(path.dirname(executable));
   core.setOutput("version", version);
   core.setOutput("path", executable);
+  core.setOutput("core-sha", coreSha);
+  core.setOutput("cli-sha256", cliSha256);
   core.info(`Installed Contractual ${version}.`);
 }
 __name(runSetup, "runSetup");
