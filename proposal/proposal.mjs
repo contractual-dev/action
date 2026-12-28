@@ -83,7 +83,7 @@ export function validate(plan, { repository, baseSha, associations }) {
     Array.isArray(plan.contracts) && !plan.errors?.length, 'Unexpected CLI proposal');
   const names = new Set();
   for (const { name, prior, next } of plan.contracts) {
-    requireFact(id.test(name) && !names.has(name) && version.test(prior) &&
+    requireFact(id.test(name) && !names.has(name) && (prior === '' || version.test(prior)) &&
       version.test(next) && prior !== next, 'Unexpected version transition');
     names.add(name);
   }
@@ -108,12 +108,22 @@ export function validate(plan, { repository, baseSha, associations }) {
   const data = JSON.parse(files.find(f => f.path === record).content);
   requireFact(data.producer === repository && data.contracts?.length === names.size,
     'Release record belongs to another source');
-  for (const { name, next } of plan.contracts) {
+  for (const { name, prior, next } of plan.contracts) {
     const prefix = '.contractual/contracts/' + name + '/';
     const entry = data.contracts.find(c => c.name === name);
     const v = files.find(f => f.path === prefix + 'version.json');
-    requireFact(entry?.version === next && v && JSON.parse(v.content).version === next &&
-      unique.has(prefix + 'CHANGELOG.md'), 'Incomplete contract record');
+    requireFact(entry?.version === next && unique.has(prefix + 'CHANGELOG.md'), 'Incomplete contract record');
+    if (prior === '') {
+      const initial = '.contractual/changesets/initial-' + name + '.md';
+      const change = entry.changesets?.[0];
+      requireFact(entry.prior === '' && entry.changesets?.length === 1 && change.bump === 'initial' &&
+        change.path === initial && files.some(f => f.path === initial && f.sha === null) &&
+        !files.some(f => f.path.startsWith(prefix) && f.path !== prefix + 'CHANGELOG.md'),
+      'Unexpected initial registration');
+    } else {
+      requireFact(v && JSON.parse(v.content).version === next && entry.prior !== '' &&
+        !entry.changesets?.some(change => change.bump === 'initial'), 'Incomplete version transition');
+    }
     for (const source of entry.sources ?? []) {
       requireFact(associations.some(a => a.number === source.number &&
         a.mergeSha === source.mergeSha && a.headSha === source.headSha), 'Unverified PR association');
@@ -162,7 +172,7 @@ export function render(plan) {
     ...plan.contracts.map(c => {
       const sources = data.contracts.find(d => d.name === c.name).sources ?? [];
       const links = sources.map(s => '[#' + s.number + '](' + repo + '/pull/' + s.number + ')');
-      return '| ' + tick + c.name + tick + ' | ' + c.prior + ' | ' + c.next + ' | ' + (links.join(', ') || '—') + ' |';
+      return '| ' + tick + c.name + tick + ' | ' + (c.prior || 'New contract') + ' | ' + c.next + ' | ' + (links.join(', ') || '—') + ' |';
     }),
     '', 'Review the changelogs and [proposed release record](' + link + ') before approval.',
     'This workflow only prepares the proposal. It does not publish artifacts or create tags.',

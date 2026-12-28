@@ -321,3 +321,26 @@ describe('Version Contracts proposal-only path', () => {
     }
   });
 });
+
+describe('initial approval', () => {
+  it('validates a first proposal without rewriting the registered version or service source', () => {
+    const plan = proposal();
+    plan.contracts[0].prior = '';
+    const initial = '.contractual/changesets/initial-payments.md';
+    plan.files = [
+      { path: '.contractual/release.json', content: JSON.stringify({ producer: repository, contracts: [
+        { name: 'payments', prior: '', version: '3.0.0', sources: [origin],
+          changesets: [{ path: initial, bump: 'initial', summary: 'Register payments at 3.0.0.' }] },
+      ] }) },
+      { path: '.contractual/contracts/payments/CHANGELOG.md', content: '## 3.0.0' },
+      { path: initial, content: null },
+    ];
+    assert.equal(validate(plan, context).length, 3);
+    assert.match(render(plan), /New contract \| 3.0.0/);
+    for (const path of ['services/payments/openapi.yaml', '.contractual/contracts/payments/version.json']) {
+      assert.throws(() => validate({ ...plan, files: [...plan.files, { path, content: '{}' }] }, context));
+    }
+    plan.files[2].path = '.contractual/changesets/unrelated.md';
+    assert.throws(() => validate(plan, context));
+  });
+});

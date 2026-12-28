@@ -32,18 +32,19 @@ function compare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 __name(compare, "compare");
-function title(entries) {
-  const labels = entries.map((e) => displayName(e.contract).replace(/ API$/, ""));
-  const distinct = new Set(labels).size === labels.length;
-  const names = entries.map(({ contract, pkg }, i) => (distinct ? labels[i] : contract) + " " + pkg.version);
-  const name = names.length === 1 ? names[0] : names.length === 2 ? names.join(" and ") : names.slice(0, -1).join(", ") + ", and " + names.at(-1);
-  return name.length <= 120 ? name : entries.length + (entries.length === 1 ? " contract" : " contracts") + " updated";
+function title(entries, date, number) {
+  if (entries.length === 1) {
+    const [{ contract, pkg }] = entries;
+    const coordinate = contract + "@" + pkg.version;
+    if (coordinate.length <= 120) return coordinate;
+  }
+  return "Contracts" + (date ? " \xB7 " + date : "") + (number ? " (#" + number + ")" : "");
 }
 __name(title, "title");
 function section(entry, root) {
   const { pkg, contract, verified, download, sources } = entry;
   const changes = [...pkg.changesets ?? []].sort((a, b) => compare(a.path, b.path));
-  const bump = ["major", "minor", "patch"].find((level) => changes.some((c) => c.bump === level));
+  const bump = ["major", "minor", "patch", "initial"].find((level) => changes.some((c) => c.bump === level));
   const kind = pkg.type === "openapi" ? "OpenAPI" : pkg.type === "json-schema" ? "JSON Schema" : void 0;
   const version = pkg.prior ? pkg.prior + " \u2192 " + pkg.version : pkg.version;
   const detail = [`**${version}**`, bump && capitalize(bump), kind].filter(Boolean).join(" \xB7 ");
@@ -57,14 +58,15 @@ function section(entry, root) {
   return ["## " + displayName(contract), detail, bullets.join("\n"), delivery + " \xB7 " + download].filter(Boolean).join("\n\n");
 }
 __name(section, "section");
-function renderRelease(entries, repository, versionPR) {
+function renderRelease(entries, repository, versionPR, approvalDate) {
   const ordered = [...entries].sort((a, b) => compare(a.contract, b.contract));
   const root = "https://github.com/" + repository;
   const sections = ordered.map((entry) => section(entry, root));
   const prefix = root + "/pull/";
   const number = versionPR?.startsWith(prefix) && versionPR.slice(prefix.length);
-  if (number && /^[1-9]\d*$/.test(number)) sections.push(`Approved in [Version Contracts #${number}](${versionPR}).`);
-  return { name: title(ordered), notes: sections.join("\n\n") };
+  const pr = number && /^[1-9]\d*$/.test(number) ? number : void 0;
+  if (pr) sections.push(`Approved in [Version Contracts #${number}](${versionPR}).`);
+  return { name: title(ordered, approvalDate, pr), notes: sections.join("\n\n") };
 }
 __name(renderRelease, "renderRelease");
 
@@ -183,7 +185,7 @@ async function finalizePublication(input) {
     }
   }
   if (features.release && entries.length) {
-    const { name, notes } = renderRelease(entries, run.repository, links?.versionPR);
+    const { name, notes } = renderRelease(entries, run.repository, links?.versionPR, input.approvalDate);
     result.notes = notes;
     if (!release) {
       result.creates.push({

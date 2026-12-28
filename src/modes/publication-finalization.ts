@@ -17,6 +17,7 @@ export interface PublicationHandoff {
   report?: PublicationEvidence;
   archives: Archive[];
   approvedPackages: ApprovedPackage[];
+  approvalDate?: string;
   gitOnly: string[];
   verifyApproval: (target: Identity) => MaybeAsync<boolean>;
   verifyArchive: (archive: Archive) => MaybeAsync<boolean>;
@@ -152,7 +153,7 @@ export async function finalizePublication(input: PublicationHandoff): Promise<Fi
   }
 
   if (features.release && entries.length) {
-    const { name, notes } = renderRelease(entries, run.repository, links?.versionPR);
+    const { name, notes } = renderRelease(entries, run.repository, links?.versionPR, input.approvalDate);
     result.notes = notes;
     if (!release) {
       result.creates.push({ tag_name: run.releaseId, name, draft: false, make_latest: 'false',

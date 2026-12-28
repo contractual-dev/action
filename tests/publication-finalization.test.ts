@@ -36,7 +36,7 @@ describe('Approved GitHub Release content', () => {
       run: { ...run, attempt: 3 }, report: { ...report, attempt: 3, deliveries: [{ ...delivered, newlyUploaded: false }] },
     });
     expect(retry.creates).toEqual(first.creates);
-    expect(first.creates[0].name).toBe('Ledger 1.0.1');
+    expect(first.creates[0].name).toBe('ledger-api@1.0.1');
     expect(first.notes).toContain('**0.9.2 → 1.0.1** · Major · OpenAPI');
     expect(first.notes).toContain('Require a reference. [#21](https://github.com/demo/platform/pull/21)\n- Clarify the export.');
     expect(first.notes).not.toContain('/pull/22');
@@ -62,18 +62,19 @@ describe('Approved GitHub Release content', () => {
       ...input(), approvedPackages: [approval, ...hidden], gitOnly: ['source'],
       report: { ...report, deliveries: [delivered, ...hidden.map(pkg => ({ ...delivered, ...pkg }))] },
     });
-    expect(result.creates[0].name).toBe('Ledger 1.0.1');
+    expect(result.creates[0].name).toBe('ledger-api@1.0.1');
     expect(result.notes).not.toMatch(/private|source/);
   });
 
-  it('names larger groups in stable contract order and bounds long titles', async () => {
+  it('identifies the approved group independently of package count, order and name length', async () => {
     const group = ['tax', 'ledger', 'billing'].map(contract => ({ ...item, contract, name: '@demo/' + contract }));
     const announce = async (members: typeof group) => (await finalizePublication({
       ...input(), archives: [], approvedPackages: members,
+      approvalDate: '2026-04-22', links: { versionPR: 'https://github.com/demo/platform/pull/7' },
       report: { ...report, deliveries: members.map(pkg => ({ ...delivered, ...pkg })) },
     })).creates[0].name;
-    expect(await announce(group)).toBe('Billing 1.0.1, Ledger 1.0.1, and Tax 1.0.1');
-    expect(await announce(group.map(pkg => ({ ...pkg, contract: pkg.contract.repeat(12) })))).toBe('3 contracts updated');
+    expect(await announce(group)).toBe('Contracts · 2026-04-22 (#7)');
+    expect(await announce(group.map(pkg => ({ ...pkg, contract: pkg.contract.repeat(12) })))).toBe('Contracts · 2026-04-22 (#7)');
   });
 });
 

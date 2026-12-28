@@ -200,3 +200,49 @@ describe('native review outputs', () => {
     expect(() => project({ ...raw, repository: 'another/repo' }, event, build)).toThrow();
   });
 });
+
+describe('first registration', () => {
+  const initial = () => ({
+    ...fixture(), findings: [],
+    pr: { from: build.mergeBase, to: event.headSha, results: [] },
+    cumulative: { to: event.proposedMergeSha, results: [], baselines: {} },
+    decisions: { orders: { status: 'initial', prior: '', next: '1.0.0', minimum: 'none',
+      requested: 'initial', prBreaking: false, gateFailed: false, freshIntent: true } },
+  });
+
+  it('reports a first version without asserting a compatibility baseline', () => {
+    const report = project(initial(), event, build);
+    expect(report).toMatchObject({ failed: false, hasChanges: true, hasPrBreaking: false, findings: [] });
+    const body = render(report, 'url');
+    expect(body).toContain('New contract');
+    expect(body).toContain('Initial version `1.0.0`');
+    expect(body).not.toContain('Last approval');
+    const waiting = initial();
+    waiting.decisions.orders.freshIntent = false;
+    expect(project(waiting, event, build).hasChanges).toBe(false);
+  });
+
+  it('cannot treat a missing approval as a successful existing review', () => {
+    const raw = initial();
+    raw.decisions.orders.status = 'covered';
+    expect(() => project(raw, event, build)).toThrow();
+    expect(() => project({ ...initial(), cumulative: { ...initial().cumulative, baselines: {
+      orders: { sha: approved, version: '1.0.0' },
+    } } }, event, build)).toThrow();
+    const invalid = initial();
+    invalid.decisions.orders.prBreaking = true;
+    expect(() => project(invalid, event, build)).toThrow();
+  });
+
+  it('links to the actual service document and rejects unsafe annotation paths', () => {
+    const raw = fixture();
+    const location = raw.findings[0].after!;
+    location.file = 'services/payments/components/Money.yaml';
+    expect(render(project(raw, event, build), 'url')).toContain('/services/payments/components/Money.yaml#L29');
+    for (const bad of ['../other.json', 'service/../secret.json', '.github/a.yaml', '/root/x.json',
+      'service/x.yaml\nfoo', 'a/node_modules/y.json', '.contractual/contracts/other/openapi.yaml']) {
+      location.file = bad;
+      expect(() => project(raw, event, build)).toThrow();
+    }
+  });
+});

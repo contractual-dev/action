@@ -1,5 +1,5 @@
 import { appendFileSync, readFileSync } from 'node:fs';
-import { Rejected, requireFact } from '../proposal/proposal.mjs';
+import { git, Rejected, requireFact } from '../proposal/proposal.mjs';
 import { confirmSelection, workflowRun } from '../publish/evidence.mjs';
 import { approval, trustedEvent } from '../publish/publish.mjs';
 import { applyEffects } from './effects.mjs';
@@ -26,6 +26,12 @@ async function main() {
   const report = readReport({ path: input('report'), expected: input('report-sha256'), temp, workspace }, run, plan);
   const archives = recheck(plan, report, enabled, { temp, workspace, token: input('packages-token'),
     cli: input('cli'), core: input('core-sha'), expected: input('cli-sha256') });
+  if (enabled.release) {
+    // UTC commit date is immutable. The runner clock and retries cannot change the title.
+    const stamp = git(['show', '-s', '--no-show-signature', '--format=%ct', run.approvalSha]);
+    requireFact(/^\d+$/.test(stamp), 'Missing approval timestamp');
+    plan.approvalDate = new Date(Number(stamp) * 1000).toISOString().slice(0, 10);
+  }
   const result = await applyEffects(api, plan, run, report, archives, enabled);
   output('feedback', JSON.stringify(result.feedback));
   output('release-url', result.release?.url || '');

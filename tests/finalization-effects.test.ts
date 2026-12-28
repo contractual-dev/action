@@ -15,7 +15,7 @@ const repository = 'org/contracts';
 const approvalSha = 'c'.repeat(40);
 const words = 'quiet-blue-sky';
 const releaseId = 'ccccccc-' + words;
-const releaseName = 'Orders 1.0.1 and Payments 1.0.0';
+const releaseName = 'Contracts · 2026-04-22 (#18)';
 const download = 'https://github.com/' + repository + '/releases/download/' + releaseId + '/';
 const run = { mode: 'publish', repository, runId: 43, attempt: 1, approvalSha, releaseId, sourceSha: approvalSha };
 const request = { repository, approvalSha, groupTag: releaseId, readOnly: true, branch: 'main' };
@@ -30,7 +30,7 @@ const members = [
   changesets: [{ mergeSha, bump, summary, path: '.contractual/changesets/' + name + '.md' }],
   sources: [{ number, mergeSha }],
 }));
-const plan = { number: 18, request, release: { words, producer: repository, contracts: members } };
+const plan = { number: 18, approvalDate: '2026-04-22', request, release: { words, producer: repository, contracts: members } };
 const enabled = { comments: true, attachments: true, release: true };
 const bytes = (name: string) => Buffer.from('exact registry bytes ' + name);
 const bot = { id: 41898282, login: 'github-actions[bot]', type: 'Bot' };

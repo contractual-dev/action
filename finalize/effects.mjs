@@ -128,7 +128,7 @@ export async function applyEffects(api, plan, run, report, archives, enabled) {
   const verifyArchive = file => report.receipts.some(r => r.verified && r.package === file.package.name &&
     r.version === file.package.version && r.archiveSha256 === digest(file.bytes));
   const input = {
-    run, report, verifyApproval, verifyArchive, archives,
+    run, report, verifyApproval, verifyArchive, archives, approvalDate: plan.approvalDate,
     approvedPackages: release.contracts.filter(c => c.npm).map(c => ({
       contract: c.name, name: c.npm.name, version: c.version,
       prior: c.prior, type: c.type, changesets: c.changesets,

@@ -46,19 +46,21 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function title(entries: ReleaseEntry[]): string {
-  const labels = entries.map(e => displayName(e.contract).replace(/ API$/, ''));
-  const distinct = new Set(labels).size === labels.length;
-  const names = entries.map(({ contract, pkg }, i) => (distinct ? labels[i] : contract) + ' ' + pkg.version);
-  const name = names.length === 1 ? names[0] : names.length === 2 ? names.join(' and ') :
-    names.slice(0, -1).join(', ') + ', and ' + names.at(-1);
-  return name.length <= 120 ? name : entries.length + (entries.length === 1 ? ' contract' : ' contracts') + ' updated';
+// A group has no shared SemVer. Identify the approval once, even when
+// availability changes across attempts. Keep independently versioned IDs below.
+function title(entries: ReleaseEntry[], date?: string, number?: string) {
+  if (entries.length === 1) {
+    const [{ contract, pkg }] = entries;
+    const coordinate = contract + '@' + pkg.version;
+    if (coordinate.length <= 120) return coordinate;
+  }
+  return 'Contracts' + (date ? ' · ' + date : '') + (number ? ' (#' + number + ')' : '');
 }
 
 function section(entry: ReleaseEntry, root: string): string {
   const { pkg, contract, verified, download, sources } = entry;
   const changes = [...(pkg.changesets ?? [])].sort((a, b) => compare(a.path, b.path));
-  const bump = ['major', 'minor', 'patch'].find(level => changes.some(c => c.bump === level));
+  const bump = ['major', 'minor', 'patch', 'initial'].find(level => changes.some(c => c.bump === level));
   const kind = pkg.type === 'openapi' ? 'OpenAPI' : pkg.type === 'json-schema' ? 'JSON Schema' : undefined;
   const version = pkg.prior ? pkg.prior + ' → ' + pkg.version : pkg.version;
   const detail = [`**${version}**`, bump && capitalize(bump), kind].filter(Boolean).join(' · ');
@@ -77,12 +79,13 @@ function section(entry: ReleaseEntry, root: string): string {
 
 /** Only approved, visible members reach this renderer. Delivery evidence
  * affects availability independently of the approved versions and prose. */
-export function renderRelease(entries: ReleaseEntry[], repository: string, versionPR?: string) {
+export function renderRelease(entries: ReleaseEntry[], repository: string, versionPR?: string, approvalDate?: string) {
   const ordered = [...entries].sort((a, b) => compare(a.contract, b.contract));
   const root = 'https://github.com/' + repository;
   const sections = ordered.map(entry => section(entry, root));
   const prefix = root + '/pull/';
   const number = versionPR?.startsWith(prefix) && versionPR.slice(prefix.length);
-  if (number && /^[1-9]\d*$/.test(number)) sections.push(`Approved in [Version Contracts #${number}](${versionPR}).`);
-  return { name: title(ordered), notes: sections.join('\n\n') };
+  const pr = number && /^[1-9]\d*$/.test(number) ? number : undefined;
+  if (pr) sections.push(`Approved in [Version Contracts #${number}](${versionPR}).`);
+  return { name: title(ordered, approvalDate, pr), notes: sections.join('\n\n') };
 }

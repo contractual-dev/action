@@ -63,12 +63,12 @@ omitted. A failed registry job stays failed.
 
 ## Release title and notes
 
-The existing group tag identifies the approval. The GitHub title names the
-contracts and versions, for example **Orders 1.4.2 and Payments 3.0.0**.
-Contractual sorts visible packages by contract ID and drops a trailing
-`-api` from short names. When a title would exceed 120 characters, it uses
-the contract count. The merge subject and GitHub's generated notes play no
-part in the output.
+The existing tag identifies the approval. For one visible contract the
+title is its exact contract ID and version, for example `orders-api@1.4.2`.
+Groups and titles over 120 characters use the UTC date of the approval
+commit and the Version Contracts PR number, for example
+**Contracts · 2026-04-22 (#18)**. This stays stable across retries.
+The merge subject and GitHub's generated notes play no part in the output.
 
 Each section shows the approved version transition, highest requested
 bump, schema type and changeset summaries in file path order. A shared

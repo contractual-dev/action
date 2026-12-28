@@ -4,7 +4,17 @@ export const marker = '<!-- contractual:revision-review:v1 -->';
 const commit = /^[0-9a-f]{40}$/;
 const field = value => typeof value === 'string' && value.length <= 2048 && !/[\x00-\x1f\x7f]/.test(value);
 const code = value => '`' + value.replaceAll('`', "'") + '`';
-const covered = d => ['covered', 'unchanged'].includes(d.status);
+const covered = d => ['covered', 'unchanged', 'initial'].includes(d.status);
+
+function sourceFile(file, contract) {
+  if (typeof file !== 'string' || file.length > 2048 || !/\.(?:ya?ml|json)$/i.test(file)) return false;
+  const parts = file.split('/');
+  if (parts[0] === '.contractual') {
+    if (parts[1] !== 'contracts' || parts[2] !== contract) return false;
+    parts.splice(0, 3);
+  }
+  return parts.length > 0 && parts.every(p => /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(p) && p !== 'node_modules');
+}
 const reason = f => {
   if (f.category === 'type-widened' && f.path.includes('/responses/')) {
     const id = f.after?.pointer.match(/^\/components\/schemas\/([a-zA-Z0-9_-]+)\/properties\/([a-zA-Z0-9_-]+)\/type$/);
@@ -102,14 +112,21 @@ export function project(raw, event, build, strict = true) {
   assert.equal(raw.pr.to, headSha);
   assert.equal(raw.pr.from, build.mergeBase, 'Different merge base');
   assert.equal(raw.cumulative?.to, proposedMergeSha);
-  const names = Object.keys(raw.cumulative.baselines).sort();
-  assert(names.length > 0);
-  assert.deepEqual(Object.keys(raw.decisions).sort(), names);
+  const names = Object.keys(raw.decisions).sort();
+  assert(names.length > 0 && object(raw.cumulative.baselines));
+  const existing = names.filter(name => raw.decisions[name].status !== 'initial');
+  assert.deepEqual(Object.keys(raw.cumulative.baselines).sort(), existing);
   const contracts = names.map(name => {
     assert.match(name, /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/);
+    const { prior, next, minimum, requested, status, freshIntent, prBreaking, gateFailed } = raw.decisions[name];
+    if (status === 'initial') {
+      assert(prior === '' && minimum === 'none' && requested === 'initial' && typeof freshIntent === 'boolean');
+      assert.match(next, /^\d+\.\d+\.\d+(?:[-+][0-9a-zA-Z.+-]+)?$/);
+      assert(prBreaking === false && gateFailed === false);
+      return { name, prior, next, minimum, requested, status, freshIntent, prBreaking, gateFailed };
+    }
     const { sha, version } = raw.cumulative.baselines[name];
     assert.match(sha, commit);
-    const { prior, next, minimum, requested, status, freshIntent, prBreaking, gateFailed } = raw.decisions[name];
     assert.equal(prior, version);
     assert([prior, next, minimum, requested, status].every(field));
     assert([prBreaking, gateFailed, freshIntent].every(v => typeof v === 'boolean'));
@@ -118,7 +135,7 @@ export function project(raw, event, build, strict = true) {
     return { name, approval: sha, prior, next, minimum, requested, status, freshIntent, prBreaking, gateFailed };
   });
   const findings = raw.findings.map(f => {
-    assert(['pr', 'cumulative'].includes(f.scope) && names.includes(f.contract));
+    assert(['pr', 'cumulative'].includes(f.scope) && existing.includes(f.contract));
     assert(['breaking', 'non-breaking', 'patch'].includes(f.severity));
     const { scope, contract, severity, category, path, operation = '' } = f;
     assert([category, path, operation].every(field));
@@ -130,9 +147,7 @@ export function project(raw, event, build, strict = true) {
       const old = scope === 'pr' ? raw.pr.from : raw.cumulative.baselines[contract].sha;
       const current = scope === 'pr' ? headSha : proposedMergeSha;
       assert.equal(sha, key === 'before' ? old : current);
-      assert.match(file, /^\.contractual\/contracts\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/);
-      assert.equal(file.split('/')[2], contract);
-      assert(!file.split('/').some(x => x === '.' || x === '..'));
+      assert(sourceFile(file, contract), 'Invalid contract source path');
       assert(Number.isSafeInteger(line) && line > 0 && field(pointer));
       mapped[key] = { sha, file, line, pointer };
     }
@@ -145,7 +160,7 @@ export function project(raw, event, build, strict = true) {
     const results = raw[scope].results;
     assert(Array.isArray(results));
     assert.equal(new Set(results.map(r => r.contract)).size, results.length);
-    assert(results.every(r => names.includes(r.contract)));
+    assert(results.every(r => existing.includes(r.contract)));
     const { declaredImpact } = raw[scope];
     if (hasDeclarations && (results.length || declaredImpact !== undefined)) {
       assert(object(declaredImpact));
@@ -167,7 +182,8 @@ export function project(raw, event, build, strict = true) {
       else c.cumulativeBreaking = breaks > 0;
     }
   }
-  return { ...common, mergeBase: raw.pr.from, errors: [], hasChanges: findings.some(f => f.scope === 'pr'),
+  return { ...common, mergeBase: raw.pr.from, errors: [], hasChanges: findings.some(f => f.scope === 'pr') ||
+      contracts.some(c => c.status === 'initial' && c.freshIntent),
     hasPrBreaking: contracts.some(c => c.prBreaking),
     hasBreaking: contracts.some(c => c.cumulativeBreaking),
     failed: contracts.some(c => c.gateFailed || !covered(c)), contracts, findings };
@@ -206,6 +222,11 @@ export function render(report, artifact) {
   const current = new Set(pr.map(key));
   const earlier = report.findings.filter(f => f.scope === 'cumulative' && !current.has(key(f)));
   for (const c of report.contracts) {
+    if (c.status === 'initial') {
+      if (c.freshIntent) lines.push('### ' + code(c.name) + ' · New contract', '',
+        'Initial version ' + code(c.next) + ' awaits approval in Version Contracts. No previous version to compare.', '');
+      continue;
+    }
     if (c.status === 'unchanged' && !c.prBreaking) continue;
     lines.push('### ' + code(c.name), '',
       'Last approval [' + code(c.prior) + '](' + repo + '/commit/' + c.approval + ')' +
