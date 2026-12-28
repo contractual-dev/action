@@ -1,11 +1,17 @@
 # Publish approved contracts to GitHub Packages
 
+> **Preview.** Action `v0.2.0-beta.2` does not include `publish/action.yml`.
+> Wait for a [workspace release](../README.md#workspace-lifecycle-on-this-branch)
+> with this subaction and use its exact tag with a compatible native CLI.
+> [Setup](../setup/README.md) can supply the executable, its digest and
+> source commit in the same job as an alternative to a separate build.
+
 This opt-in Linux action publishes stable npm packages after a maintainer merges a [Version Contracts proposal](../proposal/README.md). Each invocation checks the approved contents and reads the exact packages back from the registry. It creates no Git tag, GitHub Release or consumer update.
 
 ## Prepare a trusted job
 
 1. Configure the producer’s release branch to match the repository default branch, set `release.tag` to `false` for a tagless release and add an npm manifest under each contract you want to publish. Use a scoped name under the repository owner and set `repository` to the producer’s GitHub URL. Omit `publishConfig`. Review the package files and visibility before authorizing publication.
-2. Pin the action and matching native CLI source to reviewed commits. Build the CLI outside the producer tree in a separate read-only job. Carry its digest and binary to the publishing job. Do not run producer code or install its dependencies in the token-bearing job.
+2. Build the matching native CLI from a trusted release outside the producer tree in a separate read-only job. Carry its digest and binary to the publishing job. Do not run producer code or install its dependencies in the token-bearing job.
 3. Trigger on default-branch pushes. Restrict the job to the trusted repository and branch. Set `contents: read`, `pull-requests: read` and `packages: write`. Serialize publishers per repository, retain queued work and keep credentials out of the checkout.
 4. Check out the exact push SHA with full Git history and `persist-credentials: false`. Call the `publish/` subaction with the inputs below.
 
@@ -23,6 +29,17 @@ This opt-in Linux action publishes stable npm packages after a maintainer merges
 | `verify-only` | Set to `true` with a pinned approval and a token limited to `contents: read`, `pull-requests: read` and `packages: read`. Omit `initial-package`. |
 
 ## Select a tagged approval
+
+For `release.tag: true`, create a lightweight tag at the full approval SHA
+in a separate trusted job after verifying the merged Version Contracts PR.
+The tag must be the release ID. An annotated tag points to a tag object and
+fails the publisher’s exact ref check. Never move an existing tag.
+
+If the job uses [`GITHUB_TOKEN`](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs),
+the tag push will not start another workflow. Run Publish as a dependent job
+on that same default-branch push, check out the approved merge with all tags
+and pass the verified tag name as `group-tag`. For a later retry, use the
+targeted manual dispatch below.
 
 To use a tag trigger, protect the tag namespace, pin the workflow to trusted
 code and pass the exact tag name to `group-tag`. The push must create the

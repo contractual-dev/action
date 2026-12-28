@@ -95,7 +95,7 @@ export function extractNativeCli(archivePath: string, executable: string, destin
 }
 
 /** Fetch a pinned release from the official repository and verify before extraction. */
-export async function installNativeCli(version: string, token: string): Promise<string> {
+export async function installNativeCli(version: string, token: string): Promise<{ path: string; coreSha: string }> {
   const asset = selectNativeAsset(version);
   const tag = `v${version}`;
   const digest = sourceDigest(tag, token);
@@ -110,7 +110,8 @@ export async function installNativeCli(version: string, token: string): Promise<
       '--signer-workflow', signerWorkflow, '--source-ref', `refs/tags/${tag}`, '--source-digest', digest,
       '--deny-self-hosted-runners',
     ], token);
-    return extractNativeCli(archivePath, asset.executable, join(directory, 'bin'), version);
+    const path = extractNativeCli(archivePath, asset.executable, join(directory, 'bin'), version);
+    return { path, coreSha: digest };
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });
     throw error;

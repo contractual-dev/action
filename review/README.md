@@ -1,5 +1,11 @@
 # Pull request review writer
 
+> **Preview.** Action `v0.2.0-beta.2` does not include `review/action.yml`.
+> Wait for a [workspace release](../README.md#workspace-lifecycle-on-this-branch)
+> with this subaction and use its exact tag with a compatible native CLI.
+> [Setup](../setup/README.md) can supply the executable, its digest and
+> source commit in the same job as an alternative to a separate build.
+
 Use one feedback job per review. Give every job that can update the Contractual
 comment in this repository the same per-PR concurrency group. Put the lock on
 the feedback job so analysis can run in parallel.

@@ -20,6 +20,10 @@ outputs:
     description: 'Installed Contractual CLI version'
   path:
     description: 'Absolute path to the installed executable'
+  core-sha:
+    description: 'Source commit verified against the signed CLI tag and build attestation'
+  cli-sha256:
+    description: 'Lowercase SHA-256 of the installed executable'
 
 runs:
   using: 'node24'

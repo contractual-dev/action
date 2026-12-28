@@ -59,7 +59,7 @@ async function run(): Promise<void> {
     // Existing workflows can continue to use the bundled engine.
     const runtime = inputs.nativeCliVersion
       ? new NativeRuntime(
-          await installNativeCli(inputs.nativeCliVersion, inputs.githubToken),
+          (await installNativeCli(inputs.nativeCliVersion, inputs.githubToken)).path,
           process.cwd(),
           inputs.fetchHistory,
         )

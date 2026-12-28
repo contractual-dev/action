@@ -126428,7 +126428,8 @@ async function installNativeCli(version3, token) {
       digest,
       "--deny-self-hosted-runners"
     ], token);
-    return extractNativeCli(archivePath, asset.executable, path9.join(directory, "bin"), version3);
+    const path15 = extractNativeCli(archivePath, asset.executable, path9.join(directory, "bin"), version3);
+    return { path: path15, coreSha: digest };
   } catch (error2) {
     fs7.rmSync(directory, { recursive: true, force: true });
     throw error2;
@@ -126582,7 +126583,7 @@ async function run() {
     if (inputs.anthropicApiKey) core8.setSecret(inputs.anthropicApiKey);
     core8.debug(`Running in ${inputs.mode} mode`);
     const runtime = inputs.nativeCliVersion ? new NativeRuntime(
-      await installNativeCli(inputs.nativeCliVersion, inputs.githubToken),
+      (await installNativeCli(inputs.nativeCliVersion, inputs.githubToken)).path,
       process.cwd(),
       inputs.fetchHistory
     ) : bundledRuntime;

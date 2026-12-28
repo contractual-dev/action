@@ -1,5 +1,11 @@
 # Optional GitHub finalization
 
+> **Preview.** Action `v0.2.0-beta.2` does not include `finalize/action.yml`.
+> Wait for a [workspace release](../README.md#workspace-lifecycle-on-this-branch)
+> with this subaction and use its exact tag with a compatible native CLI.
+> [Setup](../setup/README.md) can supply the executable, its digest and
+> source commit in the same job as an alternative to a separate build.
+
 Run `finalize/` as a separate Linux job after [Publish](../publish/README.md).
 By default it skips all work. Decide explicitly which readers may receive
 package metadata or archive contents. If the package audience is narrower than
@@ -21,37 +27,36 @@ verify that policy before setting `same-audience`.
 3. Check out the exact approved merge with `fetch-depth: 0`, all tags and
    `persist-credentials: false`. Download this attempt's JSON to
    `runner.temp/evidence/report.json`. Fetch the matching native CLI
-   independently from the trusted build job. Pin every action to a reviewed
-   commit. Use a package read token scoped to the approved packages.
+   independently from the trusted build job. Use the same published Action
+   tag as Publish. Scope the package read token to the approved packages.
 4. For a GitHub Release, the approval must enable both `release.tag: true`
    and `release.github: true`. Protect the pre-existing lightweight tag from
    changes and deletion. It must equal the exact approved release ID. Supply
    that same ID as `group-tag` to both jobs. For tagless comment-only feedback,
    omit `group-tag`, `release` and `attachments`.
 
-Example step for a repository where all three effects have been authorized.
-Replace the action placeholder with the full reviewed commit before use.
+Example inputs for the finalization step when the repository owner has
+authorized all three effects. This fragment starts at the step’s `with` key.
 
 ```yaml
-- uses: contractual-dev/action/finalize@<reviewed-action-sha>
-  with:
-    cli: ${{ runner.temp }}/contractual
-    cli-sha256: ${{ needs.build.outputs.digest }}
-    core-sha: ${{ needs.build.outputs.core-sha }}
-    github-token: ${{ github.token }}
-    packages-token: ${{ secrets.CONTRACTUAL_PACKAGES_READ }}
-    approval-sha: ${{ needs.registry.outputs.approval-sha }}
-    release-id: ${{ needs.registry.outputs.release-id }}
-    group-tag: ${{ needs.registry.outputs.release-id }}
-    report: ${{ runner.temp }}/evidence/report.json
-    report-sha256: ${{ needs.registry.outputs.report-sha256 }}
-    same-audience: 'true'
-    release: 'true'
-    attachments: 'true'
-    comments: 'true'
+with:
+  cli: ${{ runner.temp }}/contractual
+  cli-sha256: ${{ needs.build.outputs.digest }}
+  core-sha: ${{ needs.build.outputs.core-sha }}
+  github-token: ${{ github.token }}
+  packages-token: ${{ secrets.CONTRACTUAL_PACKAGES_READ }}
+  approval-sha: ${{ needs.registry.outputs.approval-sha }}
+  release-id: ${{ needs.registry.outputs.release-id }}
+  group-tag: ${{ needs.registry.outputs.release-id }}
+  report: ${{ runner.temp }}/evidence/report.json
+  report-sha256: ${{ needs.registry.outputs.report-sha256 }}
+  same-audience: 'true'
+  release: 'true'
+  attachments: 'true'
+  comments: 'true'
 ```
 
-## Recovery
+## Verification
 
 The finalizer rechecks the signed proposal, merged source PRs, first-parent
 history and current registry bytes. The SHA-256 from the registry job is

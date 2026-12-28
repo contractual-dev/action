@@ -2,9 +2,12 @@
 
 Automate contract linting, breaking-change detection, changesets, versioning, and releases in GitHub Actions.
 
-## Usage
+For projects created with `contractual project init`, see the
+[workspace lifecycle preview](#workspace-lifecycle-on-this-branch).
 
-Use the [published Action](https://github.com/contractual-dev/action/releases/tag/v0.2.0-beta.0) with the [native Contractual CLI 0.2.0-beta.0](https://github.com/contractual-dev/contractual/releases/tag/v0.2.0-beta.0). Initialize Contractual in your repository and commit its configuration and snapshots before adding the workflow.
+## Published root Action
+
+Use the [published Action](https://github.com/contractual-dev/action/releases/tag/v0.2.0-beta.2) with the [native Contractual CLI 0.2.0-beta.0](https://github.com/contractual-dev/contractual/releases/tag/v0.2.0-beta.0). Initialize Contractual in your repository and commit its configuration and snapshots before adding the workflow.
 
 ```yaml
 - uses: contractual-dev/action@v0
@@ -17,7 +20,7 @@ Use the [published Action](https://github.com/contractual-dev/action/releases/ta
 
 The Action has moved to `contractual-dev/action`. Update older workflow references to
 `contractual-dev/action@v0`. To pin the Action itself, use
-`contractual-dev/action@v0.2.0-beta.0`. The Action and CLI have independent versions.
+`contractual-dev/action@v0.2.0-beta.2`. The Action and CLI have independent versions.
 
 ## Native CLI
 
@@ -62,9 +65,16 @@ from the workflow repository and another check using the same event revisions.
 
 ### Workspace lifecycle on this branch
 
-Use the three subactions with a compatible native CLI built from a reviewed
-revision. These interfaces are available on the development branch. The
-published root action and its legacy snapshot modes remain separate.
+**Preview.** The four workspace subactions below require a compatible native
+CLI. [Action v0.2.0-beta.2](https://github.com/contractual-dev/action/releases/tag/v0.2.0-beta.2)
+ships the root Action and Setup only. Before adding a workspace step, check
+that its directory contains an `action.yml` at the exact published tag you
+select. Use that same Action tag for all four steps.
+
+When the matching CLI and Action are published, run [Setup](setup/README.md)
+in each job that needs the CLI. Pass its `path`, `cli-sha256` and `core-sha`
+outputs to the workspace step in that job. Keep the CLI version identical
+across jobs. The root Action uses a different configuration format.
 
 | Step | Access | Evidence |
 | --- | --- | --- |
@@ -77,7 +87,9 @@ On this path, the release approval is the signed proposal merged into the
 default branch. The publisher verifies both parents, all reviewed inputs and the
 current registry bytes. Each retry evaluates each approved package independently.
 Only the first publication of a specific package version can use its explicit
-creation grant.
+creation grant. If the workspace enables tags, the producer workflow must
+[create a lightweight group tag](publish/README.md#select-a-tagged-approval)
+before publishing. None of the four subactions creates it.
 
 Publish normally handles one group per run. A default-branch push, an
 existing approval tag or a targeted manual retry can select that group.
@@ -91,6 +103,10 @@ to the reviewed PRs and distinguish verified packages from unavailable
 downloads.
 
 ## Modes
+
+The root Action examples use the snapshot configuration from CLI `0.2.0-beta.0`.
+For a workspace created with `contractual project init`, use the
+[workspace subactions](#workspace-lifecycle-on-this-branch) instead.
 
 ### `pr-check`
 

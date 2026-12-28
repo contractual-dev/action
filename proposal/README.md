@@ -1,10 +1,16 @@
 # Version Contracts candidate
 
+> **Preview.** Action `v0.2.0-beta.2` does not include `proposal/action.yml`.
+> Wait for a [workspace release](../README.md#workspace-lifecycle-on-this-branch)
+> with this subaction and use its exact tag with a compatible native CLI.
+> [Setup](../setup/README.md) can supply the executable, its digest and
+> source commit in the same job as an alternative to a separate build.
+
 Use this experimental subaction with a pinned native CLI that implements `action proposal`. It prepares an unpublished change for review. It cannot approve, merge, tag, publish or create a release.
 
 ## Workflow setup
 
-Run the Action on Linux and pin the Action and CLI source to reviewed commits. Build the CLI outside the working tree from that trusted source. Check out the producer repository with `fetch-depth: 0` and `persist-credentials: false`. Supply `cli` as an absolute executable path under `runner.temp`, `cli-sha256` as its trusted SHA-256 digest, `core-sha` as the source commit and `github-token` as the job's `github.token`.
+Run the Action on Linux. Build the CLI from a trusted release outside the working tree. Check out the producer repository with `fetch-depth: 0` and `persist-credentials: false`. Supply `cli` as an absolute executable path under `runner.temp`, `cli-sha256` as its trusted SHA-256 digest, `core-sha` as the source commit and `github-token` as the job's `github.token`.
 
 | Phase | Event and checkout | Job permissions |
 | --- | --- | --- |
