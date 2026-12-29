@@ -11,7 +11,7 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 env:
-  WORKSPACE_CLI_SHA: fd7707355447e9a72ac2ae27a957f578d81088a6
+  WORKSPACE_CLI_SHA: d2b3953db3b2ca608c9867abd6e6c1f186b6ba64
 jobs:
   verify:
     name: Verify (Node ${{ matrix.node }})

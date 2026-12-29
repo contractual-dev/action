@@ -23,3 +23,8 @@ set both variables to its absolute path and independently recorded digest,
 then run `pnpm test`. CI fails if either value is missing.
 Run `pnpm build` after changing the shared publication policy to regenerate
 `publish/dist/policy.js` and `publish/dist/finalization.js` before testing the entrypoints.
+
+The eight [Guided review cases](https://github.com/contractual-dev/contractual/blob/next/acceptance/features/action-guided-review.feature)
+are separate from W1–W8. Run `pnpm exec vitest run tests/guided-review.test.ts`
+to exercise the projection, generated Markdown and in-memory comment updates,
+including additional malformed-evidence checks.
