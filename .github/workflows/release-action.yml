@@ -49,7 +49,6 @@ jobs:
             # A stable release must run the reviewed installation check on the current tip.
             test "$GITHUB_SHA" = "$APPROVED_COMMIT"
             test "$(git rev-parse origin/next)" = "$APPROVED_COMMIT"
-            test -f .github/actions/workspace-smoke/action.yml
             [[ "$(yq -r '.inputs.version.default' setup/action.yml)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           fi
           git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
@@ -95,6 +94,8 @@ jobs:
       - run: pnpm build
       - name: Verify committed bundle
         run: git diff --exit-code -- dist setup/dist publish/dist
+      - name: Require an installable workspace default before tagging
+        uses: ./.github/actions/workspace-smoke
       - name: Require published Contractual beta dependencies
         run: |
           for package_name in @contractual/cli @contractual/governance; do
@@ -103,6 +104,26 @@ jobs:
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
             test "$(npm view "$package_name@$version" version)" = "$version"
           done
+      - name: Check the separately approved major alias before publishing
+        if: inputs.update_major_tag
+        id: major
+        run: |
+          set -euo pipefail
+          alias="${TAG%%.*}"
+          branch=$(git ls-remote --heads origin "$alias")
+          test -z "$branch"
+          if git show-ref --verify --quiet "refs/tags/$alias"; then
+            git merge-base --is-ancestor "refs/tags/$alias^{commit}" "$APPROVED_COMMIT"
+            versions=$(git tag --points-at "refs/tags/$alias^{commit}" --list "$alias.*")
+            if grep -Exq "$alias\.[0-9]+\.[0-9]+" <<< "$versions"; then
+              [[ "$TAG" != *-beta.* ]] || exit 1
+              latest=$(grep -Ex "$alias\.[0-9]+\.[0-9]+" <<< "$versions" | sort -V | tail -1)
+              test "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" = "$TAG"
+            else
+              grep -Exq "$alias\.[0-9]+\.[0-9]+-beta\.[0-9]+" <<< "$versions"
+            fi
+            echo "expected=$(git rev-parse "refs/tags/$alias")" >> "$GITHUB_OUTPUT"
+          fi
       - name: Tag and publish the approved GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -148,13 +169,7 @@ jobs:
         if: inputs.update_major_tag
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_OID: ${{ steps.major.outputs.expected }}
         run: |
           alias="${TAG%%.*}"
-          expected_oid=""
-          if git show-ref --verify --quiet "refs/tags/$alias"; then
-            expected_oid="$(git rev-parse "refs/tags/$alias")"
-            git merge-base --is-ancestor "refs/tags/$alias^{commit}" "$APPROVED_COMMIT"
-            # Only advance an existing beta alias; do not replace a stable channel.
-            git tag --points-at "refs/tags/$alias^{commit}" --list "$alias.*-beta.*" | grep -q .
-          fi
-          git -c credential.helper='!gh auth git-credential' push --force-with-lease="refs/tags/$alias:$expected_oid" origin "$APPROVED_COMMIT:refs/tags/$alias"
+          git -c credential.helper='!gh auth git-credential' push --force-with-lease="refs/tags/$alias:$EXPECTED_OID" origin "$APPROVED_COMMIT:refs/tags/$alias"
