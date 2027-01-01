@@ -1,4 +1,4 @@
-name: Release Beta Action
+name: Release Action
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       tag:
-        description: Exact approved beta tag (for example v0.2.0-beta.0)
+        description: Exact approved stable or beta tag (for example v0.3.0 or v0.3.0-beta.0)
         required: true
         type: string
       update_major_tag:
@@ -37,10 +37,21 @@ jobs:
           ref: next
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify approved commit and immutable beta tag
+      - name: Verify approved commit, release channel and immutable tag
+        env:
+          UPDATE_BETA: ${{ inputs.update_beta_tag }}
         run: |
-          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.(0|[1-9][0-9]*)$ ]]
+          set -euo pipefail
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]] || exit 1
+          if [[ "$TAG" != *-beta.* ]]; then
+            test "$UPDATE_BETA" = false
+            # A stable release must run the reviewed installation check on the current tip.
+            test "$GITHUB_SHA" = "$APPROVED_COMMIT"
+            test "$(git rev-parse origin/next)" = "$APPROVED_COMMIT"
+            test -f .github/actions/workspace-smoke/action.yml
+            [[ "$(yq -r '.inputs.version.default' setup/action.yml)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          fi
           git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
           git switch --detach "$APPROVED_COMMIT"
           test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
@@ -92,12 +103,21 @@ jobs:
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
             test "$(npm view "$package_name@$version" version)" = "$version"
           done
-      - name: Tag and publish the approved GitHub prerelease
+      - name: Tag and publish the approved GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          prerelease=false
+          options=(--verify-tag)
+          if [[ "$TAG" == *-beta.* ]]; then
+            prerelease=true
+            options+=(--prerelease --latest=false)
+          fi
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"; then
-            jq -e '.prerelease == true and .draft == false' "$RUNNER_TEMP/release.json" > /dev/null
+            jq -e --arg tag "$TAG" --argjson beta "$prerelease" \
+              '.tag_name == $tag and .prerelease == $beta and .draft == false' "$RUNNER_TEMP/release.json" > /dev/null
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$APPROVED_COMMIT"
             echo "$TAG is already published; no release changes needed."
           else
             jq -e '.status == "404"' "$RUNNER_TEMP/release.json" > /dev/null
@@ -107,7 +127,7 @@ jobs:
               git tag -a "$TAG" "$APPROVED_COMMIT" -m "Release $TAG"
             fi
             git -c credential.helper='!gh auth git-credential' push origin "refs/tags/$TAG"
-            gh release create "$TAG" --verify-tag --prerelease --latest=false --generate-notes --title "$TAG"
+            gh release create "$TAG" "${options[@]}" --generate-notes --title "$TAG"
           fi
       - name: Advance only the separately approved beta alias
         if: inputs.update_beta_tag
