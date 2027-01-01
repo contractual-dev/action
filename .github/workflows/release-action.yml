@@ -96,6 +96,8 @@ jobs:
         run: git diff --exit-code -- dist setup/dist publish/dist
       - name: Require an installable workspace default before tagging
         uses: ./.github/actions/workspace-smoke
+        # Only historical betas can predate workspace Setup.
+        if: ${{ !contains(inputs.tag, '-beta.') || hashFiles('.github/actions/workspace-smoke/action.yml') != '' }}
       - name: Require published Contractual beta dependencies
         run: |
           for package_name in @contractual/cli @contractual/governance; do
