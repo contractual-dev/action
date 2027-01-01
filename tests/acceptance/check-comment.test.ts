@@ -103,6 +103,7 @@ describe.skipIf(!process.env.CI && !cli && !pin)('PR check and optional comment'
     expect(check.status, check.log).toBe(1);
     expect(check.outputs).toMatchObject({ 'source-sha': head, 'has-pr-breaking': 'true', 'has-breaking': 'true' });
     expect(check.outputs['report-sha256']).toBe(sha(check.outputs['report-path']));
+    expect(check.outputs['report-path']).toMatch(/[/\\]report\.json$/);
     expect(check.summary).toContain('orders');
     expect(check.log).toContain('::error file=order.json');
     expect(read(join(dir, 'requests'))).toBe('');
@@ -152,6 +153,11 @@ describe.skipIf(!process.env.CI && !cli && !pin)('PR check and optional comment'
     expect(result.status, result.log).toBe(1);
     const inputs = feedback(result.outputs);
     expect(action('comment', inputs, { attempt: '2' }).status).toBe(2);
+    expect(action('comment', { ...inputs, 'core-sha': 'b'.repeat(40) }).status).toBe(2);
+    const other = JSON.parse(read(inputs.report));
+    other.build.adapterDigest = 'f'.repeat(64);
+    writeFileSync(inputs.report, JSON.stringify(other));
+    expect(action('comment', { ...inputs, 'report-sha256': sha(inputs.report) }).status).toBe(2);
     writeFileSync(inputs.report, '{}');
     expect(action('comment', inputs).status).toBe(2);
     expect(read(join(dir, 'requests'))).toBe('');
