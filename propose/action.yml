@@ -1,0 +1,37 @@
+name: Propose contract versions
+description: Open or refresh one Version Contracts PR from the trusted default branch
+inputs:
+  cli:
+    description: Absolute path to the pinned CLI outside the checkout
+    required: true
+  cli-sha256:
+    description: Expected SHA-256 of the trusted CLI executable
+    required: true
+  core-sha:
+    description: Full source commit of the trusted CLI build
+    required: true
+  github-token:
+    description: GitHub token with contents and pull requests write
+    required: true
+outputs:
+  version-pr-url:
+    description: Version Contracts PR URL, same as pr-url
+  source-sha:
+    description: Full base revision used to compute the proposal
+  report-version:
+    description: Proposal report schema version
+  report-path:
+    description: JSON proposal evidence in the runner temporary directory
+  pr-number:
+    description: Version Contracts pull request number
+  pr-url:
+    description: Version Contracts pull request URL
+  branch:
+    description: Dedicated proposal branch
+  changed:
+    description: Whether this invocation created or updated a branch or pull request
+  proposal-sha:
+    description: Checked or created branch commit
+runs:
+  using: node24
+  main: index.mjs
