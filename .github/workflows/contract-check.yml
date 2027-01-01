@@ -1,0 +1,83 @@
+name: Contract check
+on:
+  workflow_call:
+    inputs:
+      comment:
+        description: Update one same-repository PR comment
+        type: boolean
+        default: false
+      fail-on-breaking:
+        description: Block PR breaks in addition to requiring version intent
+        type: boolean
+        default: true
+permissions: {}
+
+jobs:
+  check:
+    name: Contractual check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.review.outputs.report-sha256 }}
+      core: ${{ steps.setup.outputs.core-sha }}
+      url: ${{ steps.archive.outputs.artifact-url }}
+    steps:
+      - name: Require a pull request
+        if: github.event_name != 'pull_request'
+        run: exit 1
+      - uses: contractual-dev/action/setup@v0
+        id: setup
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep the proposed merge available and check out its PR head
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE_SHA $HEAD_SHA"
+          git -c core.hooksPath=/dev/null switch --detach "$HEAD_SHA"
+      - uses: contractual-dev/action/check@v0
+        id: review
+        with:
+          fail-on-breaking: ${{ inputs.fail-on-breaking }}
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+      - uses: actions/upload-artifact@v7
+        id: archive
+        if: >-
+          !cancelled() && inputs.comment && steps.review.outputs.report-path != '' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          name: contract-review-${{ github.run_attempt }}
+          path: ${{ steps.review.outputs.report-path }}
+          if-no-files-found: error
+
+  comment:
+    needs: check
+    if: >-
+      !cancelled() && inputs.comment && needs.check.outputs.url != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: contractual-review-writer-${{ github.event.pull_request.number }}
+      queue: max
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: contract-review-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence
+      - uses: contractual-dev/action/comment@v0
+        with:
+          report: ${{ runner.temp }}/evidence/report.json
+          report-sha256: ${{ needs.check.outputs.digest }}
+          artifact-url: ${{ needs.check.outputs.url }}
+          core-sha: ${{ needs.check.outputs.core }}
+          github-token: ${{ github.token }}

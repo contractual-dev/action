@@ -1,0 +1,104 @@
+name: Version Contracts
+on:
+  workflow_call:
+    outputs:
+      pr-url:
+        description: Open proposal when pending changes exist
+        value: ${{ jobs.propose.outputs.pr-url }}
+permissions: {}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pending: ${{ steps.plan.outputs.pending }}
+      core: ${{ steps.setup.outputs.core-sha }}
+    steps:
+      - name: Require a trusted default branch run
+        if: >-
+          (github.event_name != 'push' && github.event_name != 'workflow_dispatch') ||
+          github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: exit 1
+      - uses: contractual-dev/action/setup@v0
+        id: setup
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: contractual-dev/action/plan@v0
+        id: plan
+        with:
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+          github-token: ${{ github.token }}
+
+  propose:
+    needs: plan
+    if: needs.plan.outputs.pending == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: contractual-version-writer
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pr-number: ${{ steps.propose.outputs.pr-number }}
+      pr-url: ${{ steps.propose.outputs.pr-url }}
+      proposal-sha: ${{ steps.propose.outputs.proposal-sha }}
+    steps:
+      - uses: contractual-dev/action/setup@v0
+        id: setup
+      - name: Match the trusted CLI used by the plan
+        env:
+          EXPECTED: ${{ needs.plan.outputs.core }}
+          INSTALLED: ${{ steps.setup.outputs.core-sha }}
+        run: test -n "$EXPECTED" && test "$EXPECTED" = "$INSTALLED"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: contractual-dev/action/propose@v0
+        id: propose
+        with:
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+          github-token: ${{ github.token }}
+      - name: Require a proposal for the pending plan
+        if: steps.propose.outputs.pr-number == '' || steps.propose.outputs.proposal-sha == ''
+        run: exit 1
+
+  verify:
+    needs: [plan, propose]
+    if: needs.propose.outputs.proposal-sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: contractual-dev/action/setup@v0
+        id: setup
+      - name: Match the trusted CLI used by the plan
+        env:
+          EXPECTED: ${{ needs.plan.outputs.core }}
+          INSTALLED: ${{ steps.setup.outputs.core-sha }}
+        run: test -n "$EXPECTED" && test "$EXPECTED" = "$INSTALLED"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: contractual-dev/action/verify@v0
+        with:
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+          github-token: ${{ github.token }}
+          pr-number: ${{ needs.propose.outputs.pr-number }}
+          proposal-sha: ${{ needs.propose.outputs.proposal-sha }}
