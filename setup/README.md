@@ -7,11 +7,10 @@ Install a verified native CLI and add it to PATH for the rest of the current job
 | Action | CLI when `version` is omitted | Commands |
 | --- | --- | --- |
 | [Published v0.2.0-beta.2](https://github.com/contractual-dev/action/releases/tag/v0.2.0-beta.2) | `0.2.0-beta.0` | Snapshot projects |
-| Next beta candidate on this branch | `0.3.0-beta.0` (proposed) | Workspace projects after the matching CLI is published |
+| Workspace candidate on this branch | [`0.3.0`](https://github.com/contractual-dev/contractual/releases/tag/v0.3.0) | In-place registration and Git approvals |
 
-The candidate requires a signed [native CLI release](https://github.com/contractual-dev/contractual/releases).
-Until that release is available, installing the candidate default will fail. Setup never
-switches to another version if a release is missing or verification fails.
+Setup fails if the requested release is missing or verification fails.
+It never falls back to another version.
 
 For an existing snapshot project, pin both the Action and CLI.
 

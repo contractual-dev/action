@@ -1,4 +1,4 @@
-name: Release Beta Action
+name: Release Action
 on:
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       tag:
-        description: Exact approved beta tag (for example v0.2.0-beta.0)
+        description: Exact approved stable or beta tag (for example v0.3.0 or v0.3.0-beta.0)
         required: true
         type: string
       update_major_tag:
@@ -24,7 +24,7 @@ concurrency:
   group: release
   cancel-in-progress: false
 env:
-  WORKSPACE_CLI_SHA: d2b3953db3b2ca608c9867abd6e6c1f186b6ba64
+  WORKSPACE_CLI_SHA: e443f89feba7fa9c843ca4fe5d94a43dbf7055ac
 jobs:
   release:
     if: github.ref == 'refs/heads/next'
@@ -39,10 +39,20 @@ jobs:
           ref: next
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify approved commit and immutable beta tag
+      - name: Verify approved commit, release channel and immutable tag
+        env:
+          UPDATE_BETA: ${{ inputs.update_beta_tag }}
         run: |
-          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.(0|[1-9][0-9]*)$ ]]
+          set -euo pipefail
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]] || exit 1
+          if [[ "$TAG" != *-beta.* ]]; then
+            test "$UPDATE_BETA" = false
+            # A stable release must run the reviewed installation check on the current tip.
+            test "$GITHUB_SHA" = "$APPROVED_COMMIT"
+            test "$(git rev-parse origin/next)" = "$APPROVED_COMMIT"
+            [[ "$(yq -r '.inputs.version.default' setup/action.yml)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          fi
           git merge-base --is-ancestor "$APPROVED_COMMIT" origin/next
           git switch --detach "$APPROVED_COMMIT"
           test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
@@ -88,6 +98,8 @@ jobs:
         run: git diff --exit-code -- dist setup/dist publish/dist
       - name: Require an installable workspace default before tagging
         uses: ./.github/actions/workspace-smoke
+        # Only historical betas can predate workspace Setup.
+        if: ${{ !contains(inputs.tag, '-beta.') || hashFiles('.github/actions/workspace-smoke/action.yml') != '' }}
       - name: Require published Contractual beta dependencies
         run: |
           for package_name in @contractual/cli @contractual/governance; do
@@ -96,12 +108,41 @@ jobs:
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
             test "$(npm view "$package_name@$version" version)" = "$version"
           done
-      - name: Tag and publish the approved GitHub prerelease
+      - name: Check the separately approved major alias before publishing
+        if: inputs.update_major_tag
+        id: major
+        run: |
+          set -euo pipefail
+          alias="${TAG%%.*}"
+          branch=$(git ls-remote --heads origin "$alias")
+          test -z "$branch"
+          if git show-ref --verify --quiet "refs/tags/$alias"; then
+            git merge-base --is-ancestor "refs/tags/$alias^{commit}" "$APPROVED_COMMIT"
+            versions=$(git tag --points-at "refs/tags/$alias^{commit}" --list "$alias.*")
+            if grep -Exq "$alias\.[0-9]+\.[0-9]+" <<< "$versions"; then
+              [[ "$TAG" != *-beta.* ]] || exit 1
+              latest=$(grep -Ex "$alias\.[0-9]+\.[0-9]+" <<< "$versions" | sort -V | tail -1)
+              test "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" = "$TAG"
+            else
+              grep -Exq "$alias\.[0-9]+\.[0-9]+-beta\.[0-9]+" <<< "$versions"
+            fi
+            echo "expected=$(git rev-parse "refs/tags/$alias")" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tag and publish the approved GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          prerelease=false
+          options=(--verify-tag)
+          if [[ "$TAG" == *-beta.* ]]; then
+            prerelease=true
+            options+=(--prerelease --latest=false)
+          fi
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"; then
-            jq -e '.prerelease == true and .draft == false' "$RUNNER_TEMP/release.json" > /dev/null
+            jq -e --arg tag "$TAG" --argjson beta "$prerelease" \
+              '.tag_name == $tag and .prerelease == $beta and .draft == false' "$RUNNER_TEMP/release.json" > /dev/null
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$APPROVED_COMMIT"
             echo "$TAG is already published; no release changes needed."
           else
             jq -e '.status == "404"' "$RUNNER_TEMP/release.json" > /dev/null
@@ -111,7 +152,7 @@ jobs:
               git tag -a "$TAG" "$APPROVED_COMMIT" -m "Release $TAG"
             fi
             git -c credential.helper='!gh auth git-credential' push origin "refs/tags/$TAG"
-            gh release create "$TAG" --verify-tag --prerelease --latest=false --generate-notes --title "$TAG"
+            gh release create "$TAG" "${options[@]}" --generate-notes --title "$TAG"
           fi
       - name: Advance only the separately approved beta alias
         if: inputs.update_beta_tag
@@ -132,13 +173,7 @@ jobs:
         if: inputs.update_major_tag
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_OID: ${{ steps.major.outputs.expected }}
         run: |
           alias="${TAG%%.*}"
-          expected_oid=""
-          if git show-ref --verify --quiet "refs/tags/$alias"; then
-            expected_oid="$(git rev-parse "refs/tags/$alias")"
-            git merge-base --is-ancestor "refs/tags/$alias^{commit}" "$APPROVED_COMMIT"
-            # Only advance an existing beta alias; do not replace a stable channel.
-            git tag --points-at "refs/tags/$alias^{commit}" --list "$alias.*-beta.*" | grep -q .
-          fi
-          git -c credential.helper='!gh auth git-credential' push --force-with-lease="refs/tags/$alias:$expected_oid" origin "$APPROVED_COMMIT:refs/tags/$alias"
+          git -c credential.helper='!gh auth git-credential' push --force-with-lease="refs/tags/$alias:$EXPECTED_OID" origin "$APPROVED_COMMIT:refs/tags/$alias"

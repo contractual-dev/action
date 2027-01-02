@@ -4,6 +4,8 @@ Automate contract linting, breaking-change detection, changesets, versioning, an
 
 For projects created with `contractual project init`, see the
 [workspace lifecycle preview](#workspace-lifecycle-on-this-branch).
+The [workspace architecture decision](ARCHITECTURE.md) describes the planned
+split into nine Actions and three reusable workflows.
 
 ## Published root Action
 

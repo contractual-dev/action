@@ -35,7 +35,7 @@ describe('setup Action', () => {
     const metadata = readFileSync(new URL('../setup/action.yml', import.meta.url), 'utf8');
     const version = metadata.match(/^  version:\r?\n((?:    .+\r?\n)+)/m)?.[1];
     expect(version).toMatch(/^    required: false$/m);
-    expect(version).toMatch(/^    default: ['"]?0\.3\.0-beta\.0['"]?$/m);
+    expect(version).toMatch(/^    default: ['"]?0\.3\.0['"]?$/m);
   });
 
   it('installs an explicit exact override through the shared verified installer and exports PATH and outputs', async () => {
@@ -74,11 +74,11 @@ describe('setup Action', () => {
   });
 
   it('never falls back to another version if the selected release fails verification', async () => {
-    setupInputs('0.3.0-beta.0');
+    setupInputs('0.3.0');
     mocks.installNativeCli.mockRejectedValue(new Error('SHA-256 mismatch'));
     await expect(runSetup()).rejects.toThrow('SHA-256 mismatch');
     expect(mocks.installNativeCli).toHaveBeenCalledTimes(1);
-    expect(mocks.installNativeCli).toHaveBeenCalledWith('0.3.0-beta.0', 'test-token');
+    expect(mocks.installNativeCli).toHaveBeenCalledWith('0.3.0', 'test-token');
     expect(mocks.addPath).not.toHaveBeenCalled();
     expect(mocks.setOutput).not.toHaveBeenCalled();
   });

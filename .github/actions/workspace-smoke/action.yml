@@ -26,7 +26,7 @@ runs:
           cli="$RUNNER_TEMP/contractual"
           digest="$CONTRACTUAL_TEST_NATIVE_SHA256"
         else
-          test "$INSTALLED_VERSION" = 0.3.0-beta.0
+          test "$INSTALLED_VERSION" = 0.3.0
           test "$(command -v contractual)" = "$INSTALLED_PATH"
           [[ "$CORE_SHA" =~ ^[a-f0-9]{40}$ ]]
           source=$(git ls-remote --exit-code https://github.com/contractual-dev/contractual.git "refs/tags/v$INSTALLED_VERSION^{}" | cut -f1)
