@@ -80,6 +80,14 @@ async function notify(input: PublicationHandoff, notices: Map<number, string[]>,
     if (!comment) continue;
     const body = refresh(comment.body, input.run.releaseId, lines.join('\n'));
     if (body === comment.body) continue;
+    // A combined delivery may already have added the canonical release link.
+    // Notify can recognize that exact block but must never add a link on its own.
+    if (!input.features.release && !input.links?.release) {
+      const { repository, releaseId } = input.run;
+      const suffix = link('Release', 'https://github.com/' + repository + '/releases/tag/' + releaseId);
+      const linked = lines.map(line => line + suffix).join('\n');
+      if (refresh(comment.body, releaseId, linked) === comment.body) continue;
+    }
     try {
       const response = await input.updateComment(comment.id, body);
       if (!response.ok) result.feedback.push({ number, error: response.error || 'Comment update failed.' });

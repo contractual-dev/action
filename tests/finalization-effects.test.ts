@@ -148,6 +148,25 @@ function simulated() {
 }
 
 describe('GitHub Release opt-in and evidence binding', () => {
+  it('keeps the verified release link when Notify replays a combined delivery', async () => {
+    const { writes, apply, comment } = simulated();
+    const delivery = evidence(false);
+    await apply(delivery);
+    const original = comment.body;
+    assert.ok(original.includes('/releases/tag/' + releaseId));
+    writes.length = 0;
+    const notify = { release: false, comments: true, attachments: false };
+    await apply({ ...delivery, archives: [] }, notify);
+    assert.deepEqual(writes, []);
+    assert.equal(comment.body, original);
+
+    comment.body = original.replace('github.com/' + repository + '/releases/', 'example.invalid/releases/');
+    await apply({ ...delivery, archives: [] }, notify);
+    assert.deepEqual(writes, ['PATCH issues/comments/55']);
+    assert.doesNotMatch(comment.body, /example\.invalid|\[Release\]/);
+    assert.ok(comment.body.includes('@org/payments@1.0.0'));
+  });
+
   it('confines each writer to its own effect across a retry, even with conflicting inputs', async () => {
     const inputs: Record<string, string> = {
       release: 'true', comments: 'true', attachments: 'true', 'group-tag': releaseId, 'same-audience': 'true',
