@@ -21,14 +21,14 @@ jobs:
           (github.event_name != 'push' && github.event_name != 'workflow_dispatch') ||
           github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         run: exit 1
-      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
+      - uses: contractual-dev/action/setup@77506d8c7791a64a0c48fef07130444fa10a7558
         id: setup
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: contractual-dev/action/plan@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
+      - uses: contractual-dev/action/plan@77506d8c7791a64a0c48fef07130444fa10a7558
         id: plan
         with:
           cli: ${{ steps.setup.outputs.path }}
@@ -51,7 +51,7 @@ jobs:
       pr-url: ${{ steps.propose.outputs.pr-url }}
       proposal-sha: ${{ steps.propose.outputs.proposal-sha }}
     steps:
-      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
+      - uses: contractual-dev/action/setup@77506d8c7791a64a0c48fef07130444fa10a7558
         id: setup
       - name: Match the trusted CLI used by the plan
         env:
@@ -63,7 +63,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: contractual-dev/action/propose@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
+      - uses: contractual-dev/action/propose@77506d8c7791a64a0c48fef07130444fa10a7558
         id: propose
         with:
           cli: ${{ steps.setup.outputs.path }}
@@ -82,7 +82,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
+      - uses: contractual-dev/action/setup@77506d8c7791a64a0c48fef07130444fa10a7558
         id: setup
       - name: Match the trusted CLI used by the plan
         env:
@@ -94,7 +94,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: contractual-dev/action/verify@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
+      - uses: contractual-dev/action/verify@77506d8c7791a64a0c48fef07130444fa10a7558
         with:
           cli: ${{ steps.setup.outputs.path }}
           cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
