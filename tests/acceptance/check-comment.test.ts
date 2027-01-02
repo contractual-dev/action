@@ -99,9 +99,10 @@ describe.skipIf(!process.env.CI && !cli && !pin)('PR check and optional comment'
 
   it('blocks a fork with a covered break without a token, comment or artifact upload', () => {
     breakingEdit();
-    const check = action('check', checkInputs(), { fork: true });
+    const check = action('check', { ...checkInputs(), 'contract-name': 'orders' }, { fork: true });
     expect(check.status, check.log).toBe(1);
     expect(check.outputs).toMatchObject({ 'source-sha': head, 'has-pr-breaking': 'true', 'has-breaking': 'true' });
+    expect(check.outputs['declared-bump']).toBe('major');
     expect(check.outputs['report-sha256']).toBe(sha(check.outputs['report-path']));
     expect(check.outputs['report-path']).toMatch(/[/\\]report\.json$/);
     expect(check.summary).toContain('orders');
@@ -166,10 +167,11 @@ describe.skipIf(!process.env.CI && !cli && !pin)('PR check and optional comment'
   it('reports incomplete comparisons as errors, never as compatible edits', () => {
     writeFileSync(join(cwd, 'order.json'), '{');
     save('Broken document');
-    const failed = action('check', checkInputs());
+    const failed = action('check', { ...checkInputs(), 'contract-name': 'orders' });
     expect(failed.status, failed.log).toBe(2);
     expect(failed.summary).toContain('Comparison incomplete');
     expect(failed.outputs['has-pr-breaking']).toBeUndefined();
+    expect(failed.outputs['declared-bump']).toBeUndefined();
     expect(JSON.parse(read(failed.outputs['report-path'])).errors.length).toBeGreaterThan(0);
   });
 });

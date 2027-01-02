@@ -22,6 +22,13 @@ export function outputs(report) {
   if (report.hasChanges !== undefined) output('has-changes', report.hasChanges);
   if (report.hasPrBreaking !== undefined) output('has-pr-breaking', report.hasPrBreaking);
   if (report.hasBreaking !== undefined) output('has-breaking', report.hasBreaking);
+  const name = input('contract-name');
+  if (name && !report.errors.length) {
+    const contract = report.contracts.find(row => row.name === name);
+    assert(contract, 'Unknown named contract');
+    assert(['none', 'patch', 'minor', 'major', 'initial'].includes(contract.requested));
+    output('declared-bump', contract.requested);
+  }
 }
 
 export function temporary(path) {

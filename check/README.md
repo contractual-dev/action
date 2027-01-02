@@ -83,6 +83,12 @@ jobs:
 
 ## Reading the result
 
+Set `contract-name` to expose that contract's declared changeset request as
+`declared-bump`. The value is `none`, `patch`, `minor`, `major`, or `initial`.
+An incomplete comparison leaves the output unset. An unknown name fails the
+check. The value comes from the verified CLI report; consumers need no
+changeset parser.
+
 The check compares the PR head against the merge base and the proposed merge
 against each approved contract. `has-pr-breaking` and `has-breaking` describe
 these comparisons respectively. An unavailable result is omitted.

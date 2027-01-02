@@ -14,6 +14,9 @@ inputs:
     description: Fail on new PR breaks while always enforcing version coverage
     required: false
     default: 'true'
+  contract-name:
+    description: Contract whose declared changeset bump should be exposed
+    required: false
 outputs:
   report-version:
     description: Review report schema version
@@ -31,6 +34,8 @@ outputs:
     description: Whether this PR introduces a breaking change when known
   has-breaking:
     description: Whether the proposed merge breaks an approved contract when known
+  declared-bump:
+    description: Declared changeset bump for contract-name when the comparison is complete (none, patch, minor, major, or initial)
 runs:
   using: node24
   main: index.mjs
