@@ -1,6 +1,7 @@
 name: Continuous Integration
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [next]
   push:
     branches: [next]
@@ -9,6 +10,8 @@ permissions:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+env:
+  WORKSPACE_CLI_SHA: e443f89feba7fa9c843ca4fe5d94a43dbf7055ac
 jobs:
   verify:
     name: Verify (Node ${{ matrix.node }})
@@ -18,11 +21,11 @@ jobs:
       matrix:
         node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 10.26.2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -33,7 +36,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: contractual-dev/contractual
-          ref: 4c1dcc37f4ecb9ed5d4d298e61a9d1037a20fa72
+          ref: ${{ env.WORKSPACE_CLI_SHA }}
           path: native-source
           persist-credentials: false
       - name: Build the native CLI outside the test tree
@@ -43,12 +46,17 @@ jobs:
           set -euo pipefail
           mv native-source "$RUNNER_TEMP/native-source"
           cd "$RUNNER_TEMP/native-source"
-          test "$(git rev-parse HEAD)" = 4c1dcc37f4ecb9ed5d4d298e61a9d1037a20fa72
+          test "$(git rev-parse HEAD)" = "$WORKSPACE_CLI_SHA"
           test "$(go env GOVERSION)" = "$GOTOOLCHAIN"
           CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/contractual" ./cmd/contractual
           digest=$(sha256sum "$RUNNER_TEMP/contractual" | cut -d ' ' -f1)
           echo "CONTRACTUAL_TEST_NATIVE_SHA256=$digest" >> "$GITHUB_ENV"
           echo "Native CLI $(git rev-parse HEAD) · SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Exercise the workspace with the source build
+        if: matrix.node == 24
+        uses: ./.github/actions/workspace-smoke
+        with:
+          source-build: 'true'
       - name: Run all Action tests including W1 through W8 with a native candidate
         env:
           CONTRACTUAL_TEST_NATIVE_CLI: ${{ runner.temp }}/contractual
@@ -57,12 +65,14 @@ jobs:
       - name: Verify committed bundle
         run: git diff --exit-code -- dist setup/dist publish/dist
   setup-smoke:
-    name: Setup native CLI
+    name: Setup with an exact published override
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./setup
         id: setup
+        with:
+          version: '0.2.0-beta.0'
       - name: Run the CLI from PATH in a fresh project
         shell: bash
         env:
@@ -86,13 +96,35 @@ jobs:
           contractual init --yes --initial-version 1.0.0
           contractual lint --format json
           contractual diff | grep -F 'no changes'
+      - name: Document the outstanding default install on drafts
+        if: github.event.pull_request.draft == true
+        run: echo 'Draft checks cover the published override and a workspace source build. Ready for review requires the actual Setup default.' >> "$GITHUB_STEP_SUMMARY"
+  setup-default:
+    name: Setup default and workspace lifecycle
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-smoke
   ci:
     name: CI
     if: always()
-    needs: [verify, setup-smoke]
+    needs: [verify, setup-smoke, setup-default]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULT: ${{ needs.verify.result }}
           SETUP_RESULT: ${{ needs.setup-smoke.result }}
-        run: test "$RESULT" = success && test "$SETUP_RESULT" = success
+          DEFAULT_RESULT: ${{ needs.setup-default.result }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+        run: |
+          set -euo pipefail
+          test "$RESULT" = success
+          test "$SETUP_RESULT" = success
+          if [[ "$DRAFT" == true ]]; then
+            test "$DEFAULT_RESULT" = skipped
+          else
+            test "$DEFAULT_RESULT" = success
+          fi

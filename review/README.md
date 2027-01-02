@@ -83,3 +83,31 @@ Both phases expose `source-sha` and `report-version`. Read `has-changes`,
 cumulative verdict. An unavailable verdict is unset and blocks the check.
 On an unrelated PR the writer leaves the conversation quiet. It refreshes a
 previously posted comment if a revert removes the last contract change.
+
+## Guided review comments
+
+The job summary and the existing bot comment share one renderer. A caution
+highlights a breaking change in this PR. A warning can distinguish earlier
+changes since approval or advisory compatibility. Incomplete comparisons
+show the recovery step. A summary table separates PR compatibility, the
+cumulative minimum bump and changeset coverage. Expand the details for
+individual findings, declarations and source links.
+
+With a compatible CLI, a removed response requirement can include structured
+evidence. For example, the following change can be demonstrated with a
+generated JSON body.
+
+> [!CAUTION]
+> **`POST /orders` can now return `201` without `items`.**
+>
+> Restore `items` in the required response fields for `application/json`.
+
+**Example response** · `{"id":"example"}`
+
+Rejected by the previous schema · Accepted by the proposed schema
+
+Only the CLI compares the two schemas. The adapter checks the operation,
+response, media type and removed field against that comparison and restricts
+the sample to the generator's fixed values. Older reports and unsupported
+evidence get structural wording. The example illustrates a contract change.
+It establishes neither an observed server response nor a consumer failure.
