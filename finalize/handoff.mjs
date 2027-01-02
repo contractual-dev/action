@@ -3,15 +3,17 @@ import { isAbsolute, join, sep } from 'node:path';
 import { digest, Rejected, requireFact } from '../proposal/proposal.mjs';
 import { invoke, projectReceipts, validateReport } from '../publish/publish.mjs';
 
-export function features(input) {
+export function features(input, operation = 'finalize') {
+  requireFact(['finalize', 'release', 'notify'].includes(operation), 'Unknown delivery operation');
   const flag = key => {
     const value = input(key) || 'false';
     requireFact(['true', 'false'].includes(value), 'Expected explicit boolean inputs');
     return value === 'true';
   };
-  const release = flag('release');
-  const attachments = flag('attachments');
-  const comments = flag('comments');
+  const legacy = operation === 'finalize';
+  const release = legacy ? flag('release') : operation === 'release';
+  const attachments = operation !== 'notify' && flag('attachments');
+  const comments = legacy ? flag('comments') : operation === 'notify';
   requireFact(!attachments || release, 'Attachment upload needs an enabled release');
   requireFact(!release || input('group-tag'), 'Release requires an existing group tag');
   requireFact(!(release || comments) || flag('same-audience'), 'Confirm audience before disclosing release information');
