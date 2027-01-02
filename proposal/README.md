@@ -8,6 +8,24 @@
 
 Use this experimental subaction with a pinned native CLI that implements `action proposal`. It prepares an unpublished change for review. It cannot approve, merge, tag, publish or create a release.
 
+## Separate Actions for new workflows
+
+These paths are unreleased. Use the same compatible Action version in all
+three jobs once available. Only the middle job needs write permission.
+
+1. [Plan](../plan/action.yml) reports `pending` as `true` when there are
+   edits. An empty plan is a successful no-op. Do not gate the next job on
+   `changed`, which describes writes.
+2. [Propose](../propose/action.yml) recomputes the plan on the same trusted
+   revision. It creates or updates the PR, or returns the existing matching
+   PR on retry. Pass `pr-number` and `proposal-sha` to the read-only verifier.
+3. [Verify](../verify/action.yml) checks the proposal against the base. Run
+   it whenever a proposal is returned, including when `changed` is false.
+   Failure requires a fresh proposal or review. Success grants no approval.
+
+The paths select fixed operations and accept no `phase` input. Workflows
+using the existing `proposal` path still select a phase as described below.
+
 ## Workflow setup
 
 Run the Action on Linux. Build the CLI from a trusted release outside the working tree. Check out the producer repository with `fetch-depth: 0` and `persist-credentials: false`. Supply `cli` as an absolute executable path under `runner.temp`, `cli-sha256` as its trusted SHA-256 digest, `core-sha` as the source commit and `github-token` as the job's `github.token`.

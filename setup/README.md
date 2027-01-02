@@ -1,50 +1,72 @@
 # Setup Contractual
 
-Install the native Contractual CLI in a GitHub Actions job to run individual
-commands such as `contractual lint` and `contractual diff`.
+Install a verified native CLI and add it to PATH for the rest of the current job.
 
-By default, setup installs the exact CLI version tested with that Action
-release. A new CLI release alone does not change the default. A later update
-to the `v0` Action tag can change it.
+## Choose a version
 
-Action `v0.2.0-beta.1` requires an explicit CLI version. You can omit
-`version` once `v0` points to a release that includes this default.
+| Action | CLI when `version` is omitted | Commands |
+| --- | --- | --- |
+| [Published v0.2.0-beta.2](https://github.com/contractual-dev/action/releases/tag/v0.2.0-beta.2) | `0.2.0-beta.0` | Snapshot projects |
+| Workspace candidate on this branch | [`0.3.0`](https://github.com/contractual-dev/contractual/releases/tag/v0.3.0) | In-place registration and Git approvals |
+
+Setup fails if the requested release is missing or verification fails.
+It never falls back to another version.
+
+For an existing snapshot project, pin both the Action and CLI.
 
 ```yaml
 steps:
   - uses: actions/checkout@v4
-  - uses: contractual-dev/action/setup@v0
+  - uses: contractual-dev/action/setup@v0.2.0-beta.2
+    with:
+      version: '0.2.0-beta.0'
   - run: contractual lint
   - run: contractual diff
 ```
 
-To keep the same CLI when the Action updates, specify an exact version.
+The Action and CLI have independent versions. Publishing a CLI does not change
+an existing Action tag. The moving `v0` alias can pick up a new default when
+maintainers advance it. Action `v0.2.0-beta.1` requires an explicit version.
 
-```yaml
-- uses: contractual-dev/action/setup@v0
-  with:
-    version: '0.2.0-beta.0'
+## Inputs and installation
+
+| Input | Required | Description |
+| --- | --- | --- |
+| `version` | No | Exact published native CLI version without the leading `v`. See the defaults above. |
+| `github-token` | No | Token for verifying the official tag and build provenance. Defaults to `${{ github.token }}`. |
+
+Setup selects the platform archive, verifies its SHA-256, signed tag and
+build provenance, and checks the extracted executable's version. GitHub-hosted
+Linux, macOS and Windows runners provide Node 24, the GitHub CLI with
+attestation support and `tar`.
+
+## Workspace preview
+
+Use the [workspace lifecycle](../README.md#workspace-lifecycle-on-this-branch)
+with a matching published pair. The published Action `v0.2.0-beta.2` lacks the
+four workspace subactions and the two provenance outputs. Do not run the old
+snapshot initialization in a new workspace.
+
+After installing the workspace CLI, check it against your own repository.
+
+```sh
+contractual --version
+contractual project init --dry-run --format json
 ```
 
-| Input | Required | Default | Description |
-|---|---|---|---|
-| `version` | No | `0.2.0-beta.0` | Exact published native CLI version, without the leading `v` |
-| `github-token` | No | `${{ github.token }}` | Token used to verify the official release and artifact provenance |
+The preview lists detected documents without creating workspace files.
+In an initialized workspace, run `contractual project status` and
+`contractual contract diff <name>` to compare a contract with its approval.
 
-The setup Action uses the same verified installer as the governance Action,
-including platform selection, a signed release tag, SHA-256 and build provenance.
-It adds the executable directory to PATH for subsequent steps in the job.
+| Output | Meaning |
+| --- | --- |
+| `version` | Installed CLI version |
+| `path` | Absolute executable path |
+| `cli-sha256` | SHA-256 of the executable after extraction |
+| `core-sha` | Commit from the signed CLI tag, verified against the build attestation |
 
-The outputs `version` and `path` report the installed version and absolute
-executable path. This branch also exposes two outputs for the upcoming
-lifecycle actions. `core-sha` identifies the signed tag's source commit
-verified by the build attestation. `cli-sha256` is the digest of the installed
-executable. Pass `path`, `cli-sha256` and `core-sha` from the same setup step in the same job.
-
-For a setup step with `id: setup`, the following input mapping passes the
-verified binary to a lifecycle action. These outputs and actions are not
-available in Action `v0.2.0-beta.2`. The current default CLI
-`0.2.0-beta.0` also predates the workspace commands.
+Run Setup in every job that uses the CLI. With `id: setup`, pass the following
+inputs from the same step to the workspace subaction in that job.
 
 ```yaml
 with:
@@ -52,9 +74,3 @@ with:
   cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
   core-sha: ${{ steps.setup.outputs.core-sha }}
 ```
-
-GitHub-hosted Linux, macOS and Windows runners provide the
-required Node 24 runtime, GitHub CLI with attestation support and `tar`.
-
-See [Contractual releases](https://github.com/contractual-dev/contractual/releases)
-for available native CLI versions.

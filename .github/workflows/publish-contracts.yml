@@ -1,0 +1,193 @@
+name: Publish contracts
+on:
+  workflow_call:
+    inputs:
+      approval-sha:
+        description: Exact approved merge commit for a manual retry
+        type: string
+      release-id:
+        description: Approved release ID for a manual retry
+        type: string
+      group-tag:
+        description: Existing lightweight approval tag for tagged delivery
+        type: string
+      initial-package:
+        description: Optional exact first-publication grant for one scoped package version
+        type: string
+      release:
+        description: Create or reconcile a GitHub Release
+        type: boolean
+        default: false
+      attachments:
+        description: Attach verified archives to the GitHub Release
+        type: boolean
+        default: false
+      notify:
+        description: Notify original pull requests
+        type: boolean
+        default: false
+      same-audience:
+        description: Confirm repository readers may receive the selected package information
+        type: boolean
+        default: false
+    outputs:
+      status:
+        description: Registry delivery status, independent of release and notification jobs
+        value: ${{ jobs.publish.outputs.status }}
+
+permissions: {}
+concurrency:
+  group: contractual-approved-publication
+  queue: max
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'push' &&
+        (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+         (inputs.group-tag != '' && github.ref == format('refs/tags/{0}', inputs.group-tag)))) ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      packages: write
+    outputs:
+      core: ${{ steps.setup.outputs.core-sha }}
+      status: ${{ steps.registry.outputs.status }}
+      approval-sha: ${{ steps.registry.outputs.approval-sha }}
+      release-id: ${{ steps.registry.outputs.release-id }}
+      report-sha256: ${{ steps.registry.outputs.report-sha256 }}
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+    steps:
+      - name: Reject incomplete authorization before publishing
+        if: >-
+          ((inputs.release || inputs.notify) && !inputs.same-audience) ||
+          (inputs.attachments && !inputs.release) || (inputs.release && inputs.group-tag == '') ||
+          (github.event_name == 'workflow_dispatch' && (inputs.approval-sha == '' || inputs.release-id == '')) ||
+          (github.event_name == 'push' && (inputs.approval-sha != '' || inputs.release-id != ''))
+        run: exit 1
+      - uses: contractual-dev/action/setup@77506d8c7791a64a0c48fef07130444fa10a7558
+        id: setup
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.approval-sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: contractual-dev/action/publish@77506d8c7791a64a0c48fef07130444fa10a7558
+        id: registry
+        with:
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+          github-token: ${{ github.token }}
+          approval-sha: ${{ inputs.approval-sha }}
+          release-id: ${{ inputs.release-id }}
+          group-tag: ${{ inputs.group-tag }}
+          initial-package: ${{ inputs.initial-package }}
+      - name: Stage verified receipts even after a partial upload
+        id: stage
+        if: >-
+          !cancelled() && (inputs.release || inputs.notify) &&
+          steps.registry.outputs.report-path != '' && steps.registry.outputs.report-sha256 != ''
+        env:
+          REPORT: ${{ steps.registry.outputs.report-path }}
+        run: install -m 600 "$REPORT" "$RUNNER_TEMP/registry.json"
+      - uses: actions/upload-artifact@v7
+        id: archive
+        if: "!cancelled() && steps.stage.outcome == 'success'"
+        with:
+          name: contractual-delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/registry.json
+          if-no-files-found: error
+
+  release:
+    needs: publish
+    if: >-
+      !cancelled() && inputs.release && inputs.same-audience &&
+      needs.publish.outputs.artifact != '' && needs.publish.outputs.report-sha256 != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      packages: read
+    steps:
+      - uses: contractual-dev/action/setup@77506d8c7791a64a0c48fef07130444fa10a7558
+        id: setup
+      - name: Match the trusted CLI used by the publisher
+        env:
+          EXPECTED: ${{ needs.publish.outputs.core }}
+          INSTALLED: ${{ steps.setup.outputs.core-sha }}
+        run: test -n "$EXPECTED" && test "$EXPECTED" = "$INSTALLED"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.publish.outputs.approval-sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.publish.outputs.artifact }}
+          path: ${{ runner.temp }}/evidence
+          merge-multiple: true
+      - uses: contractual-dev/action/release@77506d8c7791a64a0c48fef07130444fa10a7558
+        id: writer
+        with:
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+          github-token: ${{ github.token }}
+          packages-token: ${{ github.token }}
+          approval-sha: ${{ needs.publish.outputs.approval-sha }}
+          release-id: ${{ needs.publish.outputs.release-id }}
+          group-tag: ${{ inputs.group-tag }}
+          same-audience: ${{ inputs.same-audience }}
+          report: ${{ runner.temp }}/evidence/registry.json
+          report-sha256: ${{ needs.publish.outputs.report-sha256 }}
+          attachments: ${{ inputs.attachments }}
+
+  notify:
+    needs: publish
+    if: >-
+      !cancelled() && inputs.notify && inputs.same-audience &&
+      needs.publish.outputs.artifact != '' && needs.publish.outputs.report-sha256 != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      packages: read
+    steps:
+      - uses: contractual-dev/action/setup@77506d8c7791a64a0c48fef07130444fa10a7558
+        id: setup
+      - name: Match the trusted CLI used by the publisher
+        env:
+          EXPECTED: ${{ needs.publish.outputs.core }}
+          INSTALLED: ${{ steps.setup.outputs.core-sha }}
+        run: test -n "$EXPECTED" && test "$EXPECTED" = "$INSTALLED"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.publish.outputs.approval-sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.publish.outputs.artifact }}
+          path: ${{ runner.temp }}/evidence
+          merge-multiple: true
+      - uses: contractual-dev/action/notify@77506d8c7791a64a0c48fef07130444fa10a7558
+        id: writer
+        with:
+          cli: ${{ steps.setup.outputs.path }}
+          cli-sha256: ${{ steps.setup.outputs.cli-sha256 }}
+          core-sha: ${{ steps.setup.outputs.core-sha }}
+          github-token: ${{ github.token }}
+          packages-token: ${{ github.token }}
+          approval-sha: ${{ needs.publish.outputs.approval-sha }}
+          release-id: ${{ needs.publish.outputs.release-id }}
+          group-tag: ${{ inputs.group-tag }}
+          same-audience: ${{ inputs.same-audience }}
+          report: ${{ runner.temp }}/evidence/registry.json
+          report-sha256: ${{ needs.publish.outputs.report-sha256 }}
+      - name: Surface incomplete notification delivery
+        if: steps.writer.outputs.status == 'feedback-incomplete'
+        run: exit 1

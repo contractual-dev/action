@@ -143,11 +143,65 @@ function simulated() {
     assert.fail('Unexpected API operation ' + path);
   };
   const api = github(repository, 'api-secret', transport);
-  return { writes, assets, state, comment, apply: ({ context, report, archives }: ReturnType<typeof evidence>) =>
-    applyEffects(api, plan, context, report, archives, enabled) };
+  return { writes, assets, state, comment, apply: ({ context, report, archives }: ReturnType<typeof evidence>, selected = enabled) =>
+    applyEffects(api, plan, context, report, archives, selected) };
 }
 
 describe('GitHub Release opt-in and evidence binding', () => {
+  it('keeps the verified release link when Notify replays a combined delivery', async () => {
+    const { writes, apply, comment } = simulated();
+    const delivery = evidence(false);
+    await apply(delivery);
+    const original = comment.body;
+    assert.ok(original.includes('/releases/tag/' + releaseId));
+    writes.length = 0;
+    const notify = { release: false, comments: true, attachments: false };
+    await apply({ ...delivery, archives: [] }, notify);
+    assert.deepEqual(writes, []);
+    assert.equal(comment.body, original);
+
+    comment.body = original.replace('github.com/' + repository + '/releases/', 'example.invalid/releases/');
+    await apply({ ...delivery, archives: [] }, notify);
+    assert.deepEqual(writes, ['PATCH issues/comments/55']);
+    assert.doesNotMatch(comment.body, /example\.invalid|\[Release\]/);
+    assert.ok(comment.body.includes('@org/payments@1.0.0'));
+  });
+
+  it('confines each writer to its own effect across a retry, even with conflicting inputs', async () => {
+    const inputs: Record<string, string> = {
+      release: 'true', comments: 'true', attachments: 'true', 'group-tag': releaseId, 'same-audience': 'true',
+    };
+    const release = features((key: string) => inputs[key], 'release');
+    const notify = features((key: string) => inputs[key], 'notify');
+    assert.deepEqual(release, { release: true, comments: false, attachments: true });
+    assert.deepEqual(notify, { release: false, comments: true, attachments: false });
+    const { writes, apply, comment, assets } = simulated();
+    const delivery = evidence();
+    await apply(delivery, release);
+    assert.equal(assets.length, 1);
+    assert.equal(comment.body, marker + '\nOriginal check');
+    assert.ok(writes.every(path => !path.includes('issues/')));
+    writes.length = 0;
+    const readOnly = { ...delivery, archives: [] };
+    await apply(readOnly, notify);
+    assert.match(comment.body, /payments@1.0.0/);
+    assert.doesNotMatch(comment.body, /orders@|Download|releases\/download/);
+    assert.deepEqual(writes, ['PATCH issues/comments/55']);
+    writes.length = 0;
+    await apply(delivery, release);
+    await apply(readOnly, notify);
+    assert.deepEqual(writes, []);
+  });
+
+  it('requires audience consent on both paths and an existing tag only for release', () => {
+    const consent = (key: string) => key === 'same-audience' ? 'true' : '';
+    for (const action of ['release', 'notify']) {
+      assert.throws(() => features(() => '', action));
+    }
+    assert.throws(() => features(consent, 'release'));
+    assert.deepEqual(features(consent, 'notify'), { release: false, attachments: false, comments: true });
+  });
+
   it('defaults to no effects, requires an explicit audience and never enables attachments alone', () => {
     const read = (opts: Record<string, string>) => features((k: string) => opts[k]);
     assert.deepEqual(read({}), { release: false, comments: false, attachments: false });
