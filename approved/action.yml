@@ -1,0 +1,23 @@
+name: Write approved contract
+description: Write exact bytes verified by the native CLI for an approved contract commit
+inputs:
+  cli:
+    description: Absolute path of the trusted native CLI under runner.temp
+    required: true
+  cli-sha256:
+    description: Expected SHA-256 of the CLI
+    required: true
+  contract-name:
+    description: Name of the contract
+    required: true
+  commit:
+    description: Full 40-character approval commit SHA
+    required: true
+outputs:
+  path:
+    description: Absolute path to the exact approved entrypoint bytes under runner.temp
+  sha256:
+    description: SHA-256 of the written bytes
+runs:
+  using: node24
+  main: index.mjs

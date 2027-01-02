@@ -1,0 +1,41 @@
+name: Check contracts
+description: Enforce PR compatibility and changeset coverage without writing to GitHub
+inputs:
+  cli:
+    description: Absolute path of the trusted native CLI under runner.temp
+    required: true
+  cli-sha256:
+    description: Expected SHA-256 of the CLI
+    required: true
+  core-sha:
+    description: Verified CLI source revision
+    required: true
+  fail-on-breaking:
+    description: Fail on new PR breaks while always enforcing version coverage
+    required: false
+    default: 'true'
+  contract-name:
+    description: Contract whose declared changeset bump should be exposed
+    required: false
+outputs:
+  report-version:
+    description: Review report schema version
+  source-sha:
+    description: Checked PR head
+  has-changes:
+    description: Whether a contract changed in this PR
+  changeset-created:
+    description: Always false for this read-only check
+  report-path:
+    description: Local JSON report under runner.temp, including on policy failure
+  report-sha256:
+    description: Digest to pass directly as a job output to the comment job
+  has-pr-breaking:
+    description: Whether this PR introduces a breaking change when known
+  has-breaking:
+    description: Whether the proposed merge breaks an approved contract when known
+  declared-bump:
+    description: Declared changeset bump for contract-name when the comparison is complete (none, patch, minor, major, or initial)
+runs:
+  using: node24
+  main: index.mjs

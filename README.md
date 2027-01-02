@@ -6,6 +6,11 @@ For projects created with `contractual project init`, see the
 [workspace lifecycle preview](#workspace-lifecycle-on-this-branch).
 The [workspace architecture decision](ARCHITECTURE.md) describes the planned
 split into nine Actions and three reusable workflows.
+The first split is available on this branch for testing. See the
+[read-only PR check and optional comment workflow](check/README.md).
+The [approved contract Action](approved/README.md) writes verified original
+entrypoint bytes for a named contract and approval commit.
+The published snapshot tag does not include these Actions.
 
 ## Published root Action
 
