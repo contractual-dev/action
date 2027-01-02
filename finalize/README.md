@@ -12,6 +12,24 @@ package metadata or archive contents. If the package audience is narrower than
 the repository audience, keep finalization disabled. The workflow owner must
 verify that policy before setting `same-audience`.
 
+## Separate writers for new workflows
+
+The new [Release](../release/action.yml) and [Notify](../notify/action.yml)
+paths are unreleased. Each independently verifies the approval, report and
+registry readback described below. A caller must confirm `same-audience` for
+each job. Neither writer may publish a package.
+
+| Path | Job permissions | Effect |
+| --- | --- | --- |
+| `release` | Contents write, pull requests read, packages read | Reconcile a release for an existing group tag. Set `attachments` explicitly to include verified archives. |
+| `notify` | Contents read, pull requests write, packages read | Update eligible source PR comments with verified package results. No release or downloads are assumed. |
+
+Run either or both jobs after Publish. Pass the same report and trusted
+job outputs to each. Do not give a writer the other job's token. Check
+`status` for `feedback-incomplete` when monitoring notifications. Retry
+the failed effect without issuing a new version. The existing `finalize`
+entrypoint retains the combined flags documented below.
+
 ## Prepare the two jobs
 
 1. In the registry job, expose the publisher's `report-sha256`, `approval-sha`

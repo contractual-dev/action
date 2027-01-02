@@ -1,0 +1,45 @@
+name: Notify source pull requests
+description: Verify delivered packages and update eligible source PR comments
+inputs:
+  same-audience:
+    description: Confirm that repository readers may receive all selected package information and enabled downloads
+    required: false
+    default: 'false'
+  group-tag:
+    description: Existing approved lightweight tag, required for tagged releases
+    required: false
+  approval-sha:
+    description: Full approved merge commit from the trusted registry job
+    required: true
+  release-id:
+    description: Exact release ID from the trusted registry job
+    required: true
+  report:
+    description: Absolute path to the transferred registry JSON under runner.temp outside the checkout
+    required: true
+  report-sha256:
+    description: SHA-256 from the trusted registry job output, independent of the transferred file
+    required: true
+  cli:
+    description: Absolute path to the trusted native CLI under runner.temp
+    required: true
+  cli-sha256:
+    description: Expected CLI digest from the trusted build job
+    required: true
+  core-sha:
+    description: Full commit SHA of that build
+    required: true
+  github-token:
+    description: Pull requests write and contents read
+    required: true
+  packages-token:
+    description: Token authorized for read-only verification of these GitHub Packages
+    required: true
+outputs:
+  status:
+    description: complete or feedback-incomplete
+  feedback:
+    description: JSON list of failed source PR comment operations, separate from package delivery
+runs:
+  using: node24
+  main: index.mjs

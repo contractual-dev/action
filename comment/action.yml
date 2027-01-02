@@ -1,0 +1,24 @@
+name: Comment on a contract check
+description: Verify a transferred report and update the Contractual comment on a same-repository pull request
+inputs:
+  report:
+    description: Absolute path to the downloaded JSON report under runner.temp
+    required: true
+  report-sha256:
+    description: Expected report digest from the check job output
+    required: true
+  core-sha:
+    description: Verified CLI source revision from the check job
+    required: true
+  artifact-url:
+    description: URL returned when uploading this run's review artifact
+    required: true
+  github-token:
+    description: Job token with contents read and pull requests write
+    required: true
+outputs:
+  comment-id:
+    description: ID of the updated bot comment when one is needed
+runs:
+  using: node24
+  main: index.mjs

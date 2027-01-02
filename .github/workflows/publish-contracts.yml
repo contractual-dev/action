@@ -68,14 +68,14 @@ jobs:
           (github.event_name == 'workflow_dispatch' && (inputs.approval-sha == '' || inputs.release-id == '')) ||
           (github.event_name == 'push' && (inputs.approval-sha != '' || inputs.release-id != ''))
         run: exit 1
-      - uses: contractual-dev/action/setup@v0
+      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: setup
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.approval-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: contractual-dev/action/publish@v0
+      - uses: contractual-dev/action/publish@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: registry
         with:
           cli: ${{ steps.setup.outputs.path }}
@@ -113,7 +113,7 @@ jobs:
       pull-requests: read
       packages: read
     steps:
-      - uses: contractual-dev/action/setup@v0
+      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: setup
       - name: Match the trusted CLI used by the publisher
         env:
@@ -130,7 +130,7 @@ jobs:
           artifact-ids: ${{ needs.publish.outputs.artifact }}
           path: ${{ runner.temp }}/evidence
           merge-multiple: true
-      - uses: contractual-dev/action/release@v0
+      - uses: contractual-dev/action/release@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: writer
         with:
           cli: ${{ steps.setup.outputs.path }}
@@ -157,7 +157,7 @@ jobs:
       pull-requests: write
       packages: read
     steps:
-      - uses: contractual-dev/action/setup@v0
+      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: setup
       - name: Match the trusted CLI used by the publisher
         env:
@@ -174,7 +174,7 @@ jobs:
           artifact-ids: ${{ needs.publish.outputs.artifact }}
           path: ${{ runner.temp }}/evidence
           merge-multiple: true
-      - uses: contractual-dev/action/notify@v0
+      - uses: contractual-dev/action/notify@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: writer
         with:
           cli: ${{ steps.setup.outputs.path }}

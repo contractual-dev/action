@@ -1,11 +1,11 @@
 # Reusable Contractual workflows
 
-**Unreleased.** The files below call the workspace Actions through `@v0`.
-The published snapshot tag does not have those entrypoints. They require
-the new Actions, a matching verified Setup default and a separately approved
-major alias update. A numbered release alone will not activate these calls.
-Do not install the examples before that promotion. Pinning a workflow alone
-does not pin the Action references inside it.
+**Unreleased.** All three workflows pin their nested Actions to the same
+candidate revision. Setup defaults to CLI 0.3.0. During qualification,
+pin the caller to the exact workflow revision under test as well.
+
+The published `@v0` snapshot does not contain these workflows. The example
+below is for use only after a separately approved alias update.
 
 ## Start with a pull request check
 

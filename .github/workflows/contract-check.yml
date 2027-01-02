@@ -26,7 +26,7 @@ jobs:
       - name: Require a pull request
         if: github.event_name != 'pull_request'
         run: exit 1
-      - uses: contractual-dev/action/setup@v0
+      - uses: contractual-dev/action/setup@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: setup
       - uses: actions/checkout@v6
         with:
@@ -40,7 +40,7 @@ jobs:
         run: |
           test "$(git show -s --format=%P "$GITHUB_SHA")" = "$BASE_SHA $HEAD_SHA"
           git -c core.hooksPath=/dev/null switch --detach "$HEAD_SHA"
-      - uses: contractual-dev/action/check@v0
+      - uses: contractual-dev/action/check@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         id: review
         with:
           fail-on-breaking: ${{ inputs.fail-on-breaking }}
@@ -74,7 +74,7 @@ jobs:
         with:
           name: contract-review-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidence
-      - uses: contractual-dev/action/comment@v0
+      - uses: contractual-dev/action/comment@7eabec5a56443fb1b784bc921bdc2d1c5f587fff
         with:
           report: ${{ runner.temp }}/evidence/report.json
           report-sha256: ${{ needs.check.outputs.digest }}

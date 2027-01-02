@@ -31,10 +31,30 @@ function writers(jobs: Record<string, Job>) {
 }
 
 function operation(job: Job, name: string) {
-  const step = job.steps.find(s => s.uses === 'contractual-dev/action/' + name + '@v0');
+  const step = job.steps.find(s => s.uses?.startsWith('contractual-dev/action/' + name + '@'));
   expect(step, name).toBeDefined();
   return step!;
 }
+
+it('runs all nine workspace Actions at one immutable revision across reusable workflows', () => {
+  const revisions = new Set<string>();
+  const paths = new Set<string>();
+  for (const file of ['contract-check', 'version-contracts', 'publish-contracts']) {
+    for (const job of Object.values(workflow(file))) {
+      for (const { uses } of job.steps) {
+        if (!uses?.startsWith('contractual-dev/action/')) continue;
+        const ref = /^contractual-dev\/action\/([a-z]+)@([a-f0-9]{40})$/.exec(uses);
+        expect(ref, uses).not.toBeNull();
+        paths.add(ref![1]);
+        revisions.add(ref![2]);
+      }
+    }
+  }
+  expect([...paths].sort()).toEqual([
+    'check', 'comment', 'notify', 'plan', 'propose', 'publish', 'release', 'setup', 'verify',
+  ]);
+  expect(revisions.size).toBe(1);
+});
 
 it('keeps a failing fork check independent of the optional writer', () => {
   const jobs = workflow('contract-check');
